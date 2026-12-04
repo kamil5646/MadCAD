@@ -1,0 +1,38 @@
+{
+  "en": {
+    "biuro.title": "Send to job",
+    "biuro.hint": "Add this design to a job in MAD-MAG Biuro, without saving it to a folder first.",
+    "biuro.search": "Search: client, number, address…",
+    "biuro.empty": "No open jobs.",
+    "biuro.sent": "{file} added to job {job}.",
+    "biuro.offline": "Cannot reach MAD-MAG Biuro ({address}). Check that Biuro is running.",
+    "biuro.not_paired": "This computer is not connected to Biuro.",
+    "biuro.failed": "Biuro error.",
+    "biuro.update_biuro": "Biuro did not return a connection key: update MAD-MAG Biuro.",
+    "biuro.connect": "Connect to Biuro",
+    "biuro.connection": "Connection to Biuro",
+    "biuro.connection_hint": "If MAD-MAG Biuro runs on this computer, keep the address 127.0.0.1:8790 and leave the code empty. For another computer enter the Biuro address from its Settings (e.g. 192.168.1.20:8790) and the code from Biuro: Settings, Connect phone.",
+    "biuro.address": "Biuro address",
+    "biuro.code": "Code from Biuro (another computer only)",
+    "biuro.save": "Save",
+    "biuro.back": "Back"
+  },
+  "pl": {
+    "biuro.title": "Wyślij do zlecenia",
+    "biuro.hint": "Dodaj ten projekt do zlecenia w MAD-MAG Biuro, bez zapisywania go najpierw do folderu.",
+    "biuro.search": "Szukaj: klient, numer, adres…",
+    "biuro.empty": "Brak otwartych zleceń.",
+    "biuro.sent": "{file} dodano do zlecenia {job}.",
+    "biuro.offline": "Nie mogę połączyć się z MAD-MAG Biuro ({address}). Sprawdź, czy program Biuro jest uruchomiony.",
+    "biuro.not_paired": "Ten komputer nie jest połączony z Biurem.",
+    "biuro.failed": "Błąd Biura.",
+    "biuro.update_biuro": "Biuro nie zwróciło klucza połączenia: zaktualizuj MAD-MAG Biuro.",
+    "biuro.connect": "Połącz z Biurem",
+    "biuro.connection": "Połączenie z Biurem",
+    "biuro.connection_hint": "Jeśli MAD-MAG Biuro działa na tym komputerze, zostaw adres 127.0.0.1:8790 i puste pole kodu. Dla innego komputera wpisz adres Biura z jego Ustawień (np. 192.168.1.20:8790) i kod z Biura: Ustawienia, Połącz telefon.",
+    "biuro.address": "Adres Biura",
+    "biuro.code": "Kod z Biura (tylko dla innego komputera)",
+    "biuro.save": "Zapisz",
+    "biuro.back": "Wróć"
+  }
+}

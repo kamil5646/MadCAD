@@ -1385,6 +1385,10 @@ preference_settings! {
     slicer_resend_hint_seen: bool = false;
     /// The user has agreed to Open with EasyPrint uploading a model to Printables' servers.
     easyprint_consent: bool = false;
+    /// MAD-MAG Biuro address for Send to job (empty: this computer, port 8790).
+    biuro_url: String = String::new();
+    /// Key from pairing with MAD-MAG Biuro on another computer (empty on the same computer).
+    biuro_token: String = String::new();
     /// Save as mesh: the last quality (`standard`, `fine` or `finest`, #4747).
     save_mesh_quality: String = "standard".into();
     /// The programs the user added to the slicer list, newest first.

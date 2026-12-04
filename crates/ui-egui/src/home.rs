@@ -31,6 +31,8 @@ type Made = (String, Option<egui::ColorImage>, Option<Session>);
 #[derive(Default)]
 pub struct HomeState {
     section: Section,
+    /// Send to job in MAD-MAG Biuro.
+    pub(crate) biuro: crate::biuro::State,
     pub open: bool,
     /// Recent design paths, newest first (kept in the preferences).
     pub recent: Vec<String>,
@@ -599,6 +601,7 @@ enum Section {
     Start,
     Recovery,
     Export,
+    Biuro,
 }
 
 enum FileAction {
@@ -749,6 +752,7 @@ fn navigation(app: &SolveApp, ui: &mut egui::Ui, action: &mut Option<FileAction>
         ("home:save", app.tr("ui.save"), format!("{primary}S"), None, design, FileAction::Save),
         ("home:save_as", app.tr("ui.save_as"), format!("{primary}{shift}S"), None, design, FileAction::SaveAs),
         ("home:export", app.tr("home.export"), String::new(), Some(Section::Export), design, FileAction::Section(Section::Export)),
+        ("home:biuro", app.tr("biuro.title"), String::new(), Some(Section::Biuro), design, FileAction::Section(Section::Biuro)),
         ("home:properties", app.tr("home.properties"), String::new(), None, design, FileAction::Properties),
         ("home:settings", app.tr("home.settings"), format!("{primary},"), None, true, FileAction::Settings),
         ("home:shortcuts", app.tr("home.shortcuts"), String::new(), None, true, FileAction::Shortcuts),
@@ -756,7 +760,7 @@ fn navigation(app: &SolveApp, ui: &mut egui::Ui, action: &mut Option<FileAction>
         ("home:about", app.tr_label("About SolidCraft"), String::new(), None, true, FileAction::About),
     ];
     for (index, (id, label, key, section, enabled, picked)) in nav.into_iter().enumerate() {
-        if index == 4 || index == 8 {
+        if index == 4 || index == 9 {
             FileView::separator(ui);
         }
         let response = FileView::nav_row(ui, id, label, &key, section == Some(app.home.section), enabled && !busy);
@@ -781,6 +785,7 @@ fn content(app: &mut SolveApp, ui: &mut egui::Ui, action: &mut Option<FileAction
                 Section::Start => (app.tr_label("Start"), app.tr("home.start_hint")),
                 Section::Recovery => (app.tr_label("Recover"), app.tr("home.recovery_hint")),
                 Section::Export => (app.tr("home.export"), app.tr("home.export_hint")),
+                Section::Biuro => (app.tr("biuro.title"), app.tr("biuro.hint")),
             };
             FileView::title(ui, title);
             ui.add_space(t.space_6);
@@ -793,6 +798,7 @@ fn content(app: &mut SolveApp, ui: &mut egui::Ui, action: &mut Option<FileAction
                 Section::Start => start_content(app, ui, action),
                 Section::Recovery => recovery_content(app, ui, action),
                 Section::Export => export_content(app, ui, action),
+                Section::Biuro => crate::biuro::content(app, ui),
             }
         });
     });
@@ -1065,6 +1071,9 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
         FileAction::Back => app.home.open = false,
         FileAction::Section(section) => {
             app.home.section = section;
+            if section == Section::Biuro {
+                app.home.biuro.refresh();
+            }
             if section == Section::Recovery && app.recoverable.is_empty() {
                 let dir = app.autosave.as_ref().map(|autosave| autosave.dir.clone()).or_else(solidcraft_engine::recovery::default_dir);
                 if let Some(dir) = dir {
