@@ -2,15 +2,31 @@
 # Builds MadCAD.app and a DMG for Apple Silicon from this tree (a SolidCraft fork).
 # Unsigned by Apple (ad-hoc signature only), like the earlier MadCAD releases.
 #   packaging/madcad/build-mac.sh <version>        -> dist/MadCAD-<version>-mac-arm64.{dmg,zip}
+#   packaging/madcad/build-mac.sh <version> biuro  -> dist/biuro/MadCAD-<version>-mac-arm64.{dmg,zip}
+# The biuro build has Send to job in MAD-MAG Biuro and updates only from the private
+# kamil5646/MadCAD-Biuro releases; it needs MADCAD_BIURO_UPDATE_TOKEN (read-only key to that
+# repository; without it the build never checks) and is published there, never in the public
+# kamil5646/MadCAD releases.
 set -euo pipefail
 
-VERSION="${1:?usage: build-mac.sh <version>}"
+VERSION="${1:?usage: build-mac.sh <version> [biuro]}"
+EDITION="${2:-public}"
+FEATURES=()
+case "$EDITION" in
+  public) ;;
+  biuro)
+    [[ -n "${MADCAD_BIURO_UPDATE_TOKEN:-}" ]] || echo "biuro: no MADCAD_BIURO_UPDATE_TOKEN (read-only key to kamil5646/MadCAD-Biuro): this build never checks for updates" >&2
+    FEATURES=(--features solidcraft/biuro)
+    ;;
+  *) echo "edition must be public or biuro" >&2; exit 1 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HERE="$ROOT/packaging/madcad"
 BUNDLE_ID="pl.kamilkasprzak.madcad8"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 WORK="$TARGET_DIR/madcad-package"
 DIST="$ROOT/dist"
+[[ "$EDITION" == biuro ]] && DIST="$ROOT/dist/biuro"
 APP="$WORK/MadCAD.app"
 
 # Refuse mismatched metadata and accidental Intel builds under an arm64 asset name.
@@ -20,7 +36,7 @@ WORKSPACE_VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*
 export MACOSX_DEPLOYMENT_TARGET=11.0
 # A release build (update::release_build): the in-app update check and the usage statistics run.
 export SOLIDCRAFT_VERSION="$VERSION"
-(cd "$ROOT" && cargo build --locked --release -p solidcraft -p solidcraft-cli)
+(cd "$ROOT" && cargo build --locked --release -p solidcraft -p solidcraft-cli ${FEATURES[@]+"${FEATURES[@]}"})
 
 rm -rf "$WORK"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Licenses" "$DIST"

@@ -282,6 +282,7 @@ fn an_updated_appimage_takes_the_release_file_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn installation_refreshes_the_release_and_verifies_the_final_package() {
     let dir = scratch("refresh");

@@ -14,6 +14,7 @@ pub mod agent_chat;
 pub mod agent_cursor;
 pub mod ai_connect;
 pub mod bidi;
+#[cfg(feature = "biuro")]
 pub mod biuro;
 pub mod bom_panel;
 pub mod browser;

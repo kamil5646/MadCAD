@@ -712,12 +712,15 @@ fn http_call(url: &str, timeout: std::time::Duration) -> Result<ureq::http::Resp
         .max_redirects(3)
         .build()
         .into();
-    let response = agent
-        .get(url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .call()
-        .map_err(|e| FetchError::Failed(e.to_string()))?;
+    // The Biuro build's private channel adds its key (only for its own API URLs) and, for an
+    // asset, asks for the file itself; ureq drops the key when GitHub redirects to the download host.
+    let extra = solidcraft_ui_egui::update::channel_headers(url);
+    let accept = extra.iter().find(|(k, _)| *k == "Accept").map_or("application/vnd.github+json", |(_, v)| v.as_str());
+    let mut request = agent.get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28");
+    for (key, value) in extra.iter().filter(|(k, _)| *k != "Accept") {
+        request = request.header(*key, value.as_str());
+    }
+    let response = request.call().map_err(|e| FetchError::Failed(e.to_string()))?;
     let status = response.status().as_u16();
     let header = |k: &str| response.headers().get(k).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
     if status == 429 || (status == 403 && (header("x-ratelimit-remaining") == Some(0) || header("retry-after").is_some())) {

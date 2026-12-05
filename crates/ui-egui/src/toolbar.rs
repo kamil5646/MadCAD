@@ -741,6 +741,12 @@ fn file_menu(app: &mut SolveApp, ctx: &egui::Context) {
                     FileAction::Export("json").run(app);
                     close = true;
                 }
+                // Send to job in MAD-MAG Biuro: the `biuro` feature only (not in public builds).
+                #[cfg(feature = "biuro")]
+                if item_if(ui, &format!("{}…", app.tr("biuro.title")), "", "export", shown) {
+                    crate::home::open_biuro(app);
+                    close = true;
+                }
                 ui.separator();
                 if item_if(ui, &format!("{}…", app.tr_label("Design Properties")), "", "settings", shown) {
                     FileAction::Command("document.metadata").run(app);
@@ -4058,6 +4064,22 @@ mod home_tests {
         h.step(&json!({"widget": "Save"})).unwrap();
         h.settle();
         assert!(h.app.session.path.is_some() && !h.app.session.is_dirty(), "the design saves once Home is closed");
+    }
+
+    /// File › Send to job… opens the File view on the MAD-MAG Biuro page (the `biuro` feature only).
+    #[cfg(feature = "biuro")]
+    #[test]
+    fn file_menu_opens_send_to_job() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
+        h.frames(2);
+        h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("sc_file_menu"), false));
+        let at = crate::scenario::handle_at("appbar:folder").unwrap();
+        h.call("ui.click", json!({"x": at.x, "y": at.y}));
+        h.step(&json!({"widget": "Send to job…"})).unwrap();
+        h.frames(1);
+        assert!(h.app.home.open && crate::home::showing_biuro(&h.app));
     }
 
     /// File › Export URDF… writes the robot description and its meshes next to the picked file.

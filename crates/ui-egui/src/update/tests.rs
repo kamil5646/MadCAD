@@ -172,6 +172,7 @@ fn release() -> Release {
     Release::parse(body.to_string().as_bytes()).unwrap()
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn each_installation_gets_its_own_file() {
     let r = release();
@@ -218,6 +219,7 @@ fn each_installation_gets_its_own_file() {
     assert_eq!(InstallKind::WindowsMsi.update_command(None), None);
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn release_answers_are_checked() {
     let r = release();
@@ -652,6 +654,7 @@ fn release_note_links_keep_their_web_targets() {
     assert_eq!(links, vec![("guide".into(), Some("https://docs.solidcraft.io/guide".into())), ("file".into(), None), ("rel".into(), None)]);
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn releases_under_either_owner_are_accepted() {
     // MadCAD: only MadCAD's own releases; SolidCraft's (either owner) are not MadCAD's updates.
@@ -680,6 +683,7 @@ fn releases_under_either_owner_are_accepted() {
     assert!(!is_release_url("https://github.com/kamil5646/MadCAD/issues/1"));
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn the_version_links_to_its_release_notes() {
     // A release build opens the page of its own release; stable, candidate and nightly tags all exist.
@@ -871,6 +875,7 @@ fn periodic_checks_refresh_the_offered_label() {
     assert!(h.widget(&format!("Update to {first}")).is_none());
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn install_selection_refreshes_the_button_and_progress_before_completion() {
     let dir = scratch();
@@ -913,6 +918,7 @@ fn install_selection_refreshes_the_button_and_progress_before_completion() {
     tx.send(()).unwrap();
 }
 
+#[cfg(not(feature = "biuro"))] // public channel fixtures
 #[test]
 fn cancel_download_leaves_downloading_immediately() {
     // Cancel must clear the job from the UI at once so the card leaves "Downloading" without
@@ -956,4 +962,54 @@ fn cancel_download_leaves_downloading_immediately() {
     );
     assert!(h.widget("Updating to 999.1.0.").is_none());
     let _ = gate_tx.send(());
+}
+
+/// The two update channels never mix: the public build reads only MadCAD's public releases and
+/// sends no key; the Biuro build reads only the private MadCAD-Biuro releases, sends its key only
+/// to that repository's API, and asks for an asset's file.
+#[cfg(not(feature = "biuro"))]
+#[test]
+fn the_public_channel_reads_public_releases_and_sends_no_key() {
+    assert_eq!(REPO, "kamil5646/MadCAD");
+    assert!(channel_ready());
+    assert!(!is_release_url("https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v1.0.0"));
+    assert!(!is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1"));
+    for url in [LATEST_API, "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/latest", "https://example.com/"] {
+        assert!(channel_headers(url).is_empty(), "{url}");
+    }
+}
+
+#[cfg(feature = "biuro")]
+#[test]
+fn the_biuro_channel_reads_only_its_private_releases() {
+    assert_eq!(REPO, "kamil5646/MadCAD-Biuro");
+    assert!(LATEST_API.starts_with("https://api.github.com/repos/kamil5646/MadCAD-Biuro/"));
+    assert!(is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/7"));
+    assert!(!is_release_url("https://github.com/kamil5646/MadCAD/releases/download/v8.0.13/MadCAD-8.0.13-mac-arm64.dmg"));
+    assert!(!is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro-evil/releases/assets/7"));
+    // The key only ever goes to the private repository's API.
+    for url in ["https://api.github.com/repos/kamil5646/MadCAD/releases/latest", "https://objects.githubusercontent.com/x", "https://example.com/"] {
+        assert!(channel_headers(url).is_empty(), "{url}");
+    }
+    let asset = channel_headers("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/7");
+    assert!(asset.contains(&("Accept", "application/octet-stream".to_string())));
+    assert_eq!(asset.iter().any(|(k, _)| *k == "Authorization"), channel_ready());
+}
+
+#[cfg(feature = "biuro")]
+#[test]
+fn a_biuro_release_takes_its_assets_from_the_api() {
+    let json = serde_json::json!({
+        "tag_name": "v8.0.13", "name": "MadCAD 8.0.13", "body": "", "draft": false, "prerelease": false,
+        "html_url": "https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v8.0.13",
+        "assets": [
+            {"name": "MadCAD-8.0.13-mac-arm64.dmg", "size": 10, "url": "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1",
+             "browser_download_url": "https://github.com/kamil5646/MadCAD-Biuro/releases/download/v8.0.13/MadCAD-8.0.13-mac-arm64.dmg"},
+            {"name": "evil.dmg", "size": 1, "url": "https://example.com/evil.dmg"}
+        ]
+    });
+    let r = Release::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(r.page, "https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v8.0.13");
+    assert_eq!(r.assets.len(), 1, "only the channel's own assets");
+    assert_eq!(r.assets[0].url, "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1");
 }

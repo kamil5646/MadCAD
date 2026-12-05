@@ -28,22 +28,72 @@ use crate::SolveApp;
 use crate::theme::Tokens;
 use crate::ui_kit;
 
-/// The repository releases come from.
-pub const REPO: &str = "kamil5646/MadCAD";
-/// The one request an update check makes.
-pub const LATEST_API: &str = "https://api.github.com/repos/kamil5646/MadCAD/releases/latest";
-/// Where Download goes when no package fits this installation.
-pub const RELEASES_PAGE: &str = "https://github.com/kamil5646/MadCAD/releases/latest";
-/// Release pages and assets must be on GitHub, under this repository. The repository moved to the
-/// `tangency-labs` organisation, so releases may still name either owner (older releases and the
-/// links GitHub redirects keep the old one).
-// MadCAD: updates come only from MadCAD's own releases, never from upstream SolidCraft.
-const RELEASE_PREFIXES: [&str; 1] = ["https://github.com/kamil5646/MadCAD/releases/"];
+// MadCAD has two update channels that never mix. The public build reads MadCAD's public
+// releases; the build with Send to job in MAD-MAG Biuro (the `biuro` feature) reads only the
+// private MadCAD-Biuro repository, so neither can replace the other.
+#[cfg(not(feature = "biuro"))]
+mod channel {
+    pub const REPO: &str = "kamil5646/MadCAD";
+    pub const LATEST_API: &str = "https://api.github.com/repos/kamil5646/MadCAD/releases/latest";
+    pub const RELEASES_PAGE: &str = "https://github.com/kamil5646/MadCAD/releases/latest";
+    pub const HISTORY: &str = "https://github.com/kamil5646/MadCAD/releases";
+    pub const RELEASE_PREFIXES: &[&str] = &["https://github.com/kamil5646/MadCAD/releases/"];
+    /// Public releases need no key.
+    pub const TOKEN: Option<&str> = None;
+    /// Public assets download from their release page links.
+    pub const ASSET_URL_FIELD: &str = "browser_download_url";
+}
 
-/// A release page or asset URL: github.com, one of the two owners, exactly `solidcraft`, then
-/// `/releases/` (the trailing slash rules out look-alike names such as `solidcraft-evil`).
+#[cfg(feature = "biuro")]
+mod channel {
+    pub const REPO: &str = "kamil5646/MadCAD-Biuro";
+    pub const LATEST_API: &str = "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/latest";
+    pub const RELEASES_PAGE: &str = "https://github.com/kamil5646/MadCAD-Biuro/releases/latest";
+    pub const HISTORY: &str = "https://github.com/kamil5646/MadCAD-Biuro/releases";
+    /// The private repository's release pages, and its assets, which only the API serves.
+    pub const RELEASE_PREFIXES: &[&str] =
+        &["https://github.com/kamil5646/MadCAD-Biuro/releases/", "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/"];
+    /// A read-only key for the private repository, given when the Biuro build is made
+    /// (`MADCAD_BIURO_UPDATE_TOKEN`); without one the Biuro build never checks.
+    pub const TOKEN: Option<&str> = option_env!("MADCAD_BIURO_UPDATE_TOKEN");
+    /// Private assets download through the API (`url`, with the key and `Accept: application/octet-stream`).
+    pub const ASSET_URL_FIELD: &str = "url";
+}
+
+/// The repository releases come from.
+pub const REPO: &str = channel::REPO;
+/// The one request an update check makes.
+pub const LATEST_API: &str = channel::LATEST_API;
+/// Where Download goes when no package fits this installation.
+pub const RELEASES_PAGE: &str = channel::RELEASES_PAGE;
+
+/// A release page or asset URL of this build's channel (the trailing slash rules out look-alike
+/// repository names).
 fn is_release_url(url: &str) -> bool {
-    RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
+    channel::RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
+}
+
+/// Whether this build's channel can be read: always for the public one; the Biuro one needs its key.
+pub fn channel_ready() -> bool {
+    !cfg!(feature = "biuro") || channel::TOKEN.is_some_and(|t| !t.trim().is_empty())
+}
+
+/// The headers a request to `url` needs beyond the usual ones: the key, only for the Biuro
+/// channel's own API URLs, and `Accept: application/octet-stream` for its assets (the API then
+/// redirects to the file). Nothing for any other URL, so the key never leaves for another host.
+pub fn channel_headers(url: &str) -> Vec<(&'static str, String)> {
+    const API: &str = "https://api.github.com/repos/kamil5646/MadCAD-Biuro/";
+    let mut headers = Vec::new();
+    if !cfg!(feature = "biuro") || !url.starts_with(API) {
+        return headers;
+    }
+    if let Some(token) = channel::TOKEN.map(str::trim).filter(|t| !t.is_empty()) {
+        headers.push(("Authorization", format!("Bearer {token}")));
+    }
+    if url.starts_with("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/") {
+        headers.push(("Accept", "application/octet-stream".to_string()));
+    }
+    headers
 }
 
 /// While the app stays open, automatic checks run once a day (every start checks too).
@@ -112,7 +162,7 @@ pub fn comparable(v: &semver::Version) -> semver::Version {
 /// candidate and nightly releases are all tagged `v<version>`), else, for a development build or
 /// a string that is not a version, the release history.
 pub fn release_notes_url(version: &str, release_build: bool) -> String {
-    const HISTORY: &str = "https://github.com/kamil5646/MadCAD/releases";
+    const HISTORY: &str = channel::HISTORY;
     if release_build && parse_version(version).is_some() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
         format!("{HISTORY}/tag/v{version}")
     } else {
@@ -269,7 +319,8 @@ pub fn this_install() -> InstallKind {
         let msi_dir = msi_install_dir();
         detect(&Probe {
             os: std::env::consts::OS,
-            release_build: release_build(),
+            // The Biuro build checks its own channel only, and only with the key to read it.
+            release_build: release_build() && channel_ready(),
             env: &env,
             exe: std::env::current_exe().ok(),
             exists: &exists,
@@ -535,7 +586,7 @@ impl Release {
             .take(MAX_ASSETS)
             .filter_map(|a| {
                 let name = a.get("name")?.as_str()?.to_string();
-                let url = a.get("browser_download_url")?.as_str()?.to_string();
+                let url = a.get(channel::ASSET_URL_FIELD)?.as_str()?.to_string();
                 is_release_url(&url).then(|| Asset { name, url, size: a.get("size").and_then(Value::as_u64).unwrap_or(0) })
             })
             .collect();
