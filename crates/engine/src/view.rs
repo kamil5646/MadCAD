@@ -896,8 +896,42 @@ fn build_scene(
         if !sketch_shown(s, ss.feature) {
             continue;
         }
-        for (pts, col, cons) in sketch_lines_in(&ss.sketch, &ss.plane, active, &ss.report.curve_determined, &mut sampler, p) {
-            sc.lines.push(SceneLine { points: pts, color: col, alpha: 1.0, width: if cons { 1.0 } else { 1.6 }, on_top: active });
+        // MadCAD 2D drawings: a curve's layer may hide it, or give it a colour and a weight
+        // (reference geometry keeps its own look); `owners` names each part's curve.
+        let looks = crate::cmd::drafting_layers::looks_for(&s.doc, ss.feature);
+        let mut owners = Vec::new();
+        let lines = sketch_lines_in(
+            &ss.sketch,
+            &ss.plane,
+            active,
+            &ss.report.curve_determined,
+            &mut |sk: &Sketch, i: usize, plane: &Plane| {
+                let parts = sampler(sk, i, plane);
+                owners.extend(std::iter::repeat_n(i, parts.len()));
+                parts
+            },
+            p,
+        );
+        for (k, (pts, col, cons)) in lines.into_iter().enumerate() {
+            let reference = col == p.sketch_projected || col == p.sketch_lost;
+            let layer = looks.as_ref().zip(owners.get(k).and_then(|&i| ss.sketch.curves.get(i))).filter(|_| !reference).map(|(l, c)| l.of(&c.id));
+            if layer.is_some_and(|l| !l.visible) {
+                continue;
+            }
+            let color = layer.and_then(|l| l.rgb()).map_or(col, |[r, g, b]| Rgb(r, g, b));
+            let width = layer.filter(|l| l.weight > 0.0).map_or(if cons { 1.0 } else { 1.6 }, |l| (0.8 + l.weight * 5.0).clamp(0.8, 11.0));
+            sc.lines.push(SceneLine { points: pts, color, alpha: 1.0, width, on_top: active });
+        }
+        // A drawing's hatches, on their layers.
+        if looks.is_some() {
+            let all = crate::cmd::drafting_layers::layers(&s.doc);
+            for (hatch, lines) in crate::cmd::drafting_hatch::drawing_hatch_lines(&s.doc, &ss.profiles) {
+                let Some(layer) = crate::cmd::drafting_hatch::hatch_layer(&all, &hatch).filter(|l| l.visible) else { continue };
+                let color = layer.rgb().map_or(p.sketch_fixed, |[r, g, b]| Rgb(r, g, b));
+                for (a, b) in lines {
+                    sc.lines.push(SceneLine { points: vec![ss.plane.to_world(a), ss.plane.to_world(b)], color, alpha: 1.0, width: 0.8, on_top: active });
+                }
+            }
         }
     }
     sc

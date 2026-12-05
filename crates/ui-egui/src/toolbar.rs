@@ -1498,6 +1498,7 @@ pub fn toolbar(app: &mut SolveApp, ui: &mut egui::Ui) {
             .into_iter()
             .filter(|(panel, _, _)| editing_in_place || !(tab == "MODEL" && *panel == "FINISH EDITING"))
             .map(|(panel, mut cmds, promote)| {
+                crate::drafting::panel_filter(app, &tab, panel, &mut cmds);
                 let promote = if tab == "SKETCH" && panel == "CREATE" && !app.preferences.sketch_construction_lines {
                     promote.saturating_sub(1)
                 } else {

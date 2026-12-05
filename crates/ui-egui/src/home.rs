@@ -610,6 +610,8 @@ enum FileAction {
     Back,
     Section(Section),
     New(&'static str),
+    /// File > New 2D Drawing (in the preferred units).
+    NewDrawing,
     Open,
     Import,
     Save,
@@ -864,6 +866,7 @@ fn start_content(app: &mut SolveApp, ui: &mut egui::Ui, action: &mut Option<File
         ("home:new_inches", "new", app.tr("home.new_inches"), app.tr("home.new_inches_hint"), false),
         ("home:open_tile", "open", app.tr("home.open"), open_hint.as_str(), false),
         ("home:import", "import", app.tr("home.import"), app.tr("home.import_hint"), false),
+        ("home:new_drawing", "sketch", app.tr("home.new_drawing"), app.tr("home.new_drawing_hint"), false),
     ];
     FileView::section(ui, app.tr_label("New"), t.space_12, |ui| {
         FileView::grid(ui, "home_new", FileView::tile_min_width(), tiles.len(), |ui, index, width| {
@@ -875,7 +878,8 @@ fn start_content(app: &mut SolveApp, ui: &mut egui::Ui, action: &mut Option<File
                     0 => FileAction::New("mm"),
                     1 => FileAction::New("in"),
                     2 => FileAction::Open,
-                    _ => FileAction::Import,
+                    3 => FileAction::Import,
+                    _ => FileAction::NewDrawing,
                 });
             }
         });
@@ -1110,6 +1114,7 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
                 crate::prefs::apply_new_design_units(app, units);
             }
         }
+        FileAction::NewDrawing => crate::drafting::new_drawing(app, "preferred"),
         FileAction::Open => app.pick_open(|app, path| {
             if let Some(path) = path {
                 app.open_path_async(&path);
@@ -1688,6 +1693,10 @@ mod tests {
             assert!((rect.top() - first.top()).abs() < 0.5, "{id}: action tiles must share a row");
             assert!(page.contains_rect(rect), "{id}: card is off screen");
         }
+        // New 2D Drawing comes after them: in the row on a wide page, under it otherwise.
+        let drawing = crate::scenario::rect_of("home:new_drawing").unwrap();
+        assert!(page.contains_rect(drawing), "home:new_drawing: card is off screen");
+        assert!(drawing.top() >= first.top() - 0.5, "the 2D drawing tile follows the others");
         let first = crate::scenario::rect_of("home:sample:0").unwrap();
         for i in 0..6 {
             let rect = crate::scenario::rect_of(&format!("home:sample:{i}")).unwrap();

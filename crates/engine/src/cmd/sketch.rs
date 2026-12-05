@@ -2779,7 +2779,8 @@ fn dimension(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let value = expr(p, "value");
     let text_at = p.get("text_at").and_then(vec2);
-    let driven = bool_(p, "driven").unwrap_or(false);
+    // MadCAD 2D drawings can make dimensions measure only unless they are given a value.
+    let driven = bool_(p, "driven").unwrap_or_else(|| value.is_none() && super::drafting_hatch::reference_dimensions(&s.doc));
     // `name = expression` defines the user parameter `name` and dimensions with it (#2916).
     let (defines, value) = match value.as_ref().and_then(|v| solidcraft_doc::expr::definition(v.as_str())) {
         Some((name, rhs)) => {

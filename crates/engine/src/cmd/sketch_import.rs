@@ -43,7 +43,7 @@ pub fn drawing_import_command(path: &str) -> Option<&'static str> {
     }
 }
 
-fn source_text(p: &Value, cmd: &str, svg: bool) -> Result<String> {
+pub(crate) fn source_text(p: &Value, cmd: &str, svg: bool) -> Result<String> {
     if let Some(t) = str_(p, "text") {
         if t.len() > MAX_DRAWING_BYTES {
             return Err(bad(cmd, "the drawing is too large"));
@@ -136,7 +136,7 @@ pub(super) fn add_geometry(sk: &mut Sketch, geom: &[Geom2], f: &dyn Fn(Vec2) -> 
 }
 
 /// The box around a drawing's geometry (arcs, circles and curves by their extent).
-fn bounds_of(geom: &[Geom2]) -> Option<(Vec2, Vec2)> {
+pub(crate) fn bounds_of(geom: &[Geom2]) -> Option<(Vec2, Vec2)> {
     let mut pts: Vec<Vec2> = Vec::new();
     for g in geom {
         match g {
@@ -206,7 +206,14 @@ fn drawing_bounds(_s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
-    let (geom, (lo, hi)) = read_drawing(p, cmd, svg)?;
+    let (geom, bounds) = read_drawing(p, cmd, svg)?;
+    insert_geometry(s, p, cmd, &geom, bounds)
+}
+
+/// Insert drawing geometry read already, placed by `p` (`scale`, `width`, `height`, `angle`,
+/// `align`, `at`) as if the whole drawing were `bounds` (MadCAD inserts a DXF layer by layer).
+pub(crate) fn insert_geometry(s: &mut Session, p: &Value, cmd: &str, geom: &[Geom2], (lo, hi): (Vec2, Vec2)) -> Result<Value> {
+    let geom = geom.to_vec();
     // A size in millimetres wins over a factor; the aspect ratio is always kept.
     let natural = (hi.x - lo.x, hi.y - lo.y);
     let sized = |key: &str, of: fn(&(f64, f64)) -> f64| -> Result<Option<f64>> {

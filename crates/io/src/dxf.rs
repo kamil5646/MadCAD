@@ -56,6 +56,63 @@ impl Ent {
 
 /// Read the entities of an ASCII DXF file.
 pub fn read_dxf(text: &str) -> Result<Vec<Geom2>> {
+    let (ents, k, blocks) = parse(text)?;
+    let mut out = Vec::new();
+    convert(&ents, k, &blocks, 0, &mut out, &mut 0)?;
+    Ok(out)
+}
+
+/// A layer of a DXF file's LAYER table: its name, AutoCAD colour index (negative: off) and
+/// linetype name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DxfLayerInfo {
+    pub name: String,
+    pub color: i16,
+    pub linetype: String,
+}
+
+/// MadCAD: the entities of an ASCII DXF file with the layer each came from (an INSERT's layer
+/// for what its block draws), in file order, and the file's LAYER table.
+pub fn read_dxf_layers(text: &str) -> Result<(Vec<(String, Geom2)>, Vec<DxfLayerInfo>)> {
+    let (ents, k, blocks) = parse(text)?;
+    let mut out = Vec::new();
+    let mut work = 0;
+    let mut i = 0;
+    while i < ents.len() {
+        // An old-style POLYLINE runs through its VERTEX entities to SEQEND.
+        let mut end = i + 1;
+        if ents.get(i).is_some_and(|e| e.kind == "POLYLINE") {
+            while end < ents.len() && ents.get(end).is_some_and(|e| e.kind != "SEQEND" && e.kind == "VERTEX") {
+                end += 1;
+            }
+            if ents.get(end).is_some_and(|e| e.kind == "SEQEND") {
+                end += 1;
+            }
+        }
+        let layer = ents.get(i).and_then(|e| e.text(8)).unwrap_or("0").to_string();
+        let mut geom = Vec::new();
+        convert(ents.get(i..end).unwrap_or_default(), k, &blocks, 0, &mut geom, &mut work)?;
+        out.extend(geom.into_iter().map(|g| (layer.clone(), g)));
+        if out.len() > MAX_ENTITIES {
+            return Err(IoError::Invalid("the drawing is too complex".into()));
+        }
+        i = end;
+    }
+    let p = pairs(text);
+    let mut layers = Vec::new();
+    if let Some(start) = p.iter().position(|(c, v)| *c == 2 && v == "TABLES") {
+        for e in section(&p, start)?.into_iter().filter(|e| e.kind == "LAYER") {
+            let Some(name) = e.text(2).map(str::trim).filter(|n| !n.is_empty()) else { continue };
+            let color = e.get(62).map_or(7, |c| c.clamp(-256.0, 256.0) as i16);
+            layers.push(DxfLayerInfo { name: name.to_string(), color, linetype: e.text(6).unwrap_or("Continuous").to_string() });
+        }
+    }
+    Ok((out, layers))
+}
+
+/// The ENTITIES section, the unit scale to millimetres and the blocks of an ASCII DXF file.
+#[allow(clippy::type_complexity)]
+fn parse(text: &str) -> Result<(Vec<Ent>, f64, HashMap<String, (Vec2, Vec<Ent>)>)> {
     if text.len() > MAX_DRAWING_BYTES {
         return Err(IoError::Invalid("the DXF file is too large".into()));
     }
@@ -90,9 +147,7 @@ pub fn read_dxf(text: &str) -> Result<Vec<Geom2>> {
             }
         }
     }
-    let mut out = Vec::new();
-    convert(&ents, k, &blocks, 0, &mut out, &mut 0)?;
-    Ok(out)
+    Ok((ents, k, blocks))
 }
 
 /// The entities of the section whose name is at `start`.
@@ -641,5 +696,22 @@ mod tests {
         );
         let g = read_dxf(&array).unwrap_or_default();
         assert!(g.is_empty(), "an empty block has no geometry to place");
+    }
+
+    /// MadCAD: each entity keeps its layer (a block's take the INSERT's), the LAYER table is
+    /// read, and an old-style POLYLINE stays one group with its vertices.
+    #[test]
+    fn layers_come_with_the_entities_and_the_table() {
+        let dxf = "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nOsie\n62\n1\n6\nCENTER\n0\nLAYER\n2\nObrys\n62\n7\n6\nContinuous\n0\nENDTAB\n0\nENDSEC\n\
+0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n10\n0\n20\n0\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n0\nENDBLK\n0\nENDSEC\n\
+0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nOsie\n10\n0\n20\n0\n11\n10\n21\n0\n0\nCIRCLE\n8\nObrys\n10\n5\n20\n5\n40\n2\n\
+0\nPOLYLINE\n8\nObrys\n66\n1\n0\nVERTEX\n8\nObrys\n10\n0\n20\n0\n0\nVERTEX\n8\nObrys\n10\n3\n20\n0\n0\nVERTEX\n8\nObrys\n10\n3\n20\n3\n0\nSEQEND\n\
+0\nINSERT\n8\nOsie\n2\nB\n10\n20\n20\n0\n0\nENDSEC\n0\nEOF\n";
+        let (geom, layers) = super::read_dxf_layers(dxf).unwrap();
+        let names: Vec<&str> = geom.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(names, vec!["Osie", "Obrys", "Obrys", "Obrys", "Osie"], "{geom:?}");
+        assert_eq!(layers.len(), 2);
+        assert_eq!((layers[0].name.as_str(), layers[0].color, layers[0].linetype.as_str()), ("Osie", 1, "CENTER"));
+        assert_eq!(super::read_dxf(dxf).unwrap().len(), geom.len(), "the same geometry as without layers");
     }
 }

@@ -32,6 +32,10 @@ mod component_clone_assembly;
 mod construct;
 mod delete;
 mod diagnostics;
+pub mod drafting;
+pub mod drafting_hatch;
+pub mod drafting_layers;
+pub mod drafting_print;
 mod edit;
 mod face;
 mod features;
@@ -295,6 +299,10 @@ pub fn not_in_sketch(s: &Session) -> std::result::Result<(), String> {
 /// Every command, in toolbar order.
 pub fn command_specs() -> Vec<&'static CommandSpec> {
     let mut v: Vec<&'static CommandSpec> = Vec::new();
+    v.extend(drafting::COMMANDS.iter());
+    v.extend(drafting_layers::COMMANDS.iter());
+    v.extend(drafting_hatch::COMMANDS.iter());
+    v.extend(drafting_print::COMMANDS.iter());
     v.extend(sketch::COMMANDS.iter());
     v.extend(sketch_create::COMMANDS.iter());
     v.extend(sketch_construction::COMMANDS.iter());

@@ -59,6 +59,8 @@ pub mod dim_view;
 #[cfg(test)]
 mod dimension_create_ui_tests;
 pub mod documents;
+pub mod drafting;
+mod drafting_layers_ui;
 pub mod drag_extrude;
 pub mod drag_snap;
 pub mod easyprint_ui;
@@ -2303,6 +2305,10 @@ impl SolveApp {
     /// The camera goes where the "When a sketch ends" preference says (#7038); by default it
     /// stays where it is, however the sketch is left.
     pub fn finish_sketch(&mut self) {
+        // A 2D drawing's sketch is the drawing (Esc twice, the menus): it stays open.
+        if drafting::active(self) {
+            return;
+        }
         self.leave_sketch("sketch.finish");
     }
 
@@ -2831,6 +2837,7 @@ impl SolveApp {
         file_load::tick(self, ctx);
         save_job::tick(self, false);
         edit_in_place::tick(self);
+        drafting::tick(self, ctx);
         let typing = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Extra1) || (i.key_pressed(egui::Key::BrowserBack) && !typing)) {
             edit_in_place::back(self);

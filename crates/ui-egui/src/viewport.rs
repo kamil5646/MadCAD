@@ -1795,12 +1795,37 @@ fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             owners.extend(std::iter::repeat_n(index, parts.len()));
             parts
         });
+        // MadCAD 2D drawings: each curve's layer may hide it or give it a colour, a line type
+        // and a weight (crate::drafting); reference geometry keeps its own look.
+        let looks = solidcraft_engine::cmd::drafting_layers::looks_for(&app.session.doc, sid);
         for (k, (pts, col, cons)) in lines.into_iter().enumerate() {
             let conflicting = owners.get(k).is_some_and(|&curve| conflict.curve(curve));
-            let segs = sketch_segments(&pts, sketch_line_mode(col, cons), unit);
-            let haloed = app.preferences.sketch_halo && !active && col != colors::SKETCH_PROJECTED && col != colors::SKETCH_LOST;
-            let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
-            strokes.push((segs, sc.color(colour), if cons { 1.2 } else { 2.0 }, haloed));
+            let reference = col == colors::SKETCH_PROJECTED || col == colors::SKETCH_LOST;
+            let layer = looks.as_ref().zip(owners.get(k).and_then(|&i| ss.sketch.curves.get(i))).filter(|_| !reference).map(|(l, c)| l.of(&c.id));
+            if layer.is_some_and(|l| !l.visible) {
+                continue;
+            }
+            let mode = match layer.and_then(crate::drafting::dash_mode) {
+                Some(mode) if !cons => mode,
+                _ => sketch_line_mode(col, cons),
+            };
+            let segs = sketch_segments(&pts, mode, unit);
+            let haloed = app.preferences.sketch_halo && !active && !reference;
+            let layer_colour = layer.and_then(|l| l.rgb()).map(|[r, g, b]| [r, g, b, 255]);
+            let colour = if conflicting { c4(tk.sketch_conflict) } else { layer_colour.unwrap_or_else(|| sketch_color(&tk, col)) };
+            let width = layer.and_then(crate::drafting::stroke_width).unwrap_or(if cons { 1.2 } else { 2.0 });
+            strokes.push((segs, sc.color(colour), width, haloed));
+        }
+        // A drawing's hatches, on their layers (thin, in the layer's colour).
+        if looks.is_some() {
+            let doc = &app.session.doc;
+            let all = solidcraft_engine::cmd::drafting_layers::layers(doc);
+            for (hatch, lines) in solidcraft_engine::cmd::drafting_hatch::drawing_hatch_lines(doc, &ss.profiles) {
+                let Some(layer) = solidcraft_engine::cmd::drafting_hatch::hatch_layer(&all, &hatch).filter(|l| l.visible) else { continue };
+                let colour = layer.rgb().map_or_else(|| c4(tk.sketch_fixed), |[r, g, b]| [r, g, b, 255]);
+                let segs = lines.iter().map(|(a, b)| (ss.plane.to_world(*a) + lift, ss.plane.to_world(*b) + lift)).collect();
+                strokes.push((segs, sc.color(colour), 1.0, false));
+            }
         }
         // Active sketches retain their existing through-body display. Inactive sketches
         // can opt into the same behaviour in Preferences.
@@ -1897,6 +1922,8 @@ pub(crate) fn sketch_segments(pts: &[Vec3], mode: u8, unit: f64) -> Vec<(Vec3, V
         // Construction, and infinite lines (#1359), which are construction too.
         1 | 3 => dashes(pts, &[0.3 * unit, 0.2 * unit]),
         2 => dashes(pts, &[0.6 * unit, 0.15 * unit, 0.05 * unit, 0.15 * unit]),
+        // A drawing layer's dotted line type (crate::drafting).
+        4 => dashes(pts, &[0.04 * unit, 0.12 * unit]),
         _ => pts.windows(2).map(|w| (w[0], w[1])).collect(),
     }
 }
@@ -2405,6 +2432,8 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, other_sketch_points: bool, 
         Some(moved)
     };
     let sketches = if through { st.sketches.iter().map(|s| s.feature).collect() } else { visible_sketches(app) };
+    // A drawing's curves on hidden or locked layers can't be picked (crate::drafting).
+    let blocked = crate::drafting::blocked_curves(app);
     let mut hits = Vec::new();
     let (o, d) = proj.ray(pos);
     // MID is an idle sketch selection target. Tools and dialogs keep their existing picks.
@@ -2493,7 +2522,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, other_sketch_points: bool, 
         // yield so a drawn rectangle on a face is not refused as projected geometry (#8979).
         let trim_prefers_free = app.tool.as_ref().is_some_and(|t| matches!(t.cmd, "sketch.trim" | "sketch.extend" | "sketch.break"));
         for (i, c) in ss.sketch.curves.iter().enumerate() {
-            if !solidcraft_engine::view::sketch_curve_visible(&ss.sketch, i) {
+            if !solidcraft_engine::view::sketch_curve_visible(&ss.sketch, i) || blocked.contains(&c.id) {
                 continue;
             }
             let straight = matches!(c.kind, CurveKind::Line { .. });
@@ -4253,8 +4282,8 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     if !flat {
         app.flat_view.fitted = false;
     }
-    let input =
-        if flat { crate::dialogs_sheet::navigate(app, ui, rect, &resp) } else { crate::navigation::handle(app, ui, rect, &resp, NavCaps::MODEL) };
+    let caps = if crate::drafting::active(app) { crate::drafting::NAV } else { NavCaps::MODEL };
+    let input = if flat { crate::dialogs_sheet::navigate(app, ui, rect, &resp) } else { crate::navigation::handle(app, ui, rect, &resp, caps) };
     let CameraInput { hover, scroll, mods, middle, secondary_down, primary_down, primary_pressed, inside, axes, pinch, pan, primary_nav, mode } =
         input;
     app.viewport.physical_scale = ui.ctx().pixels_per_point();
@@ -5899,7 +5928,8 @@ fn box_select(app: &mut SolveApp, proj: &Proj, bx: BoxSel, add: bool) {
     {
         // What the selection filter lets through (window: wholly inside; crossing: touching).
         let off = |k: &str| app.ui.pick_off.iter().any(|x| x == k);
-        for (i, c) in ss.sketch.curves.iter().enumerate().filter(|_| !off("sketch") && !off("sketch_curves")) {
+        let blocked = crate::drafting::blocked_curves(app);
+        for (i, c) in ss.sketch.curves.iter().enumerate().filter(|(_, c)| !off("sketch") && !off("sketch_curves") && !blocked.contains(&c.id)) {
             if accepts
                 .is_some_and(|a| a & crate::selection::CURVES == 0 && (a & crate::selection::AXES == 0 || !matches!(c.kind, CurveKind::Line { .. })))
             {

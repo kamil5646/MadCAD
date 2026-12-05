@@ -72,6 +72,7 @@ pub const MODIFIERS: &[ToolModifiers] = &[
     ToolModifiers { tool: "sketch.spline.control_point", scopes: DRAW_SCOPES, bindings: &[], audit: Audit::Implemented },
     ToolModifiers { tool: "sketch.spline.control_point_5", scopes: DRAW_SCOPES, bindings: &[], audit: Audit::Implemented },
     ToolModifiers { tool: "sketch.text", scopes: DRAW_SCOPES, bindings: &[], audit: Audit::Implemented },
+    ToolModifiers { tool: "drafting.hatch.add", scopes: NONE, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "sketch.edit_text", scopes: NONE, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "sketch.blend_curve", scopes: DRAW_SCOPES, bindings: &[], audit: Audit::Implemented },
     ToolModifiers { tool: "sketch.constraint.curvature", scopes: NONE, bindings: &[], audit: Audit::VerifiedNoOp },
@@ -755,6 +756,7 @@ fn mode(id: &str) -> Option<Mode> {
         "sketch.slot.arc_three_point" | "sketch.slot.arc_center" => Mode::Points(4),
         "sketch.spline.fit_point" | "sketch.spline.control_point" | "sketch.spline.control_point_5" => Mode::Points(0),
         "sketch.text" => Mode::Points(1),
+        "drafting.hatch.add" => Mode::Points(1),
         "sketch.edit_text" => Mode::Entities(1),
         "sketch.blend_curve" => Mode::Points(2),
         "sketch.constraint.curvature" | "sketch.circle.two_tangent" => Mode::Entities(2),
@@ -823,6 +825,7 @@ pub fn hint(id: &str) -> Option<String> {
             "sketch.spline.fit_point" => "Spline: click fit points; click the start to close smoothly, or right-click to finish",
             "sketch.spline.control_point" | "sketch.spline.control_point_5" => "Control point spline: click control points; right-click to finish",
             "sketch.text" => "Text: click where the text starts",
+            "drafting.hatch.add" => "Hatch: click inside a closed area",
             "sketch.edit_text" => "Edit Text: click a letter interior or outline",
             "sketch.blend_curve" => "Blend curve: click the ends of two curves",
             "sketch.constraint.curvature" => "Curvature: click two curves that share an end",
@@ -1302,6 +1305,14 @@ fn run_points(app: &mut SolveApp, t: &Tool) -> bool {
         ("sketch.blend_curve", [a, b]) => match (&a.1, &b.1) {
             (Some(x), Some(y)) => json!({"a": x, "b": y}),
             _ => return false,
+        },
+        // MadCAD 2D drawings: the closed area around the click is hatched.
+        ("drafting.hatch.add", [at]) => match app.run(t.cmd, json!({"at": xy(at.0)})) {
+            Ok(_) => return true,
+            Err(e) => {
+                app.set_status(e, true);
+                return false;
+            }
         },
         ("sketch.text", [at]) => {
             crate::sketch_text::place(app, at.0, round_nice(app.cam.half_height() * 0.1));

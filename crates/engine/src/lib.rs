@@ -1495,6 +1495,11 @@ impl Session {
         let result = match r {
             Ok((v, live_edit)) => {
                 let v = if changed { self.with_created(spec.id, params, &before, v) } else { v };
+                if changed && spec.undoable {
+                    // MadCAD 2D drawings: the curves a command made take their layer (never on
+                    // Undo or Redo, which put a design back as it was).
+                    cmd::drafting_layers::place_new_curves(self, &before.doc, params, spec.id);
+                }
                 if changed || hidden {
                     // Another design opened, started or recovered is refreshed in full, however
                     // little it differs from the one before: the shortcut proves a session's own

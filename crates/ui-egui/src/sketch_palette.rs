@@ -369,6 +369,11 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let mut construction = false;
     let mut look = false;
     let mut finish = false;
+    // A 2D drawing's sketch is the drawing: no Finish Sketch (crate::drafting).
+    let drafting = crate::drafting::active(app);
+    let mut layer_change = None;
+    let mut print_request = None;
+    let picked_curves = if drafting { selected_curves(app) } else { Vec::new() };
     let mut tie = false;
     let mut start = None;
     let feature = active_feature(app);
@@ -462,6 +467,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 let names: Vec<&str> =
                     LINE_TYPES.iter().zip(selected_types).filter(|(_, on)| *on).map(|((_, _, name), _)| app.tr_label(name)).collect();
                 crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
+                if drafting {
+                    layer_change = crate::drafting_layers_ui::section(app, ui, &picked_curves);
+                    print_request = crate::drafting_layers_ui::print_section(app, ui);
+                }
                 for key in ["show_constraints", "show_dimensions", "show_points", "snap"] {
                     if let Some((_, label)) = TOGGLES.iter().find(|(k, _)| *k == key)
                         && crate::ui_kit::checkbox_row(ui, key, label, shown(key))
@@ -487,10 +496,12 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 section_alias("sketch_palette:options_fold", "ui.palette_more");
             }
             crate::ui_kit::Part::Footer => {
-                let button = crate::ui_kit::wide_primary_button(ui, "Finish Sketch");
-                crate::scenario::publish_rect("sketch_palette:finish", button.rect);
-                crate::scenario::publish_handle("sketch_palette:finish", button.rect.center());
-                finish = button.clicked();
+                if !drafting {
+                    let button = crate::ui_kit::wide_primary_button(ui, "Finish Sketch");
+                    crate::scenario::publish_rect("sketch_palette:finish", button.rect);
+                    crate::scenario::publish_handle("sketch_palette:finish", button.rect.center());
+                    finish = button.clicked();
+                }
                 let (at, slice) = crate::ui_kit::button_pair(
                     ui,
                     "sketch_palette",
@@ -541,6 +552,24 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     }
     if finish {
         app.finish_sketch();
+    }
+    if let Some(("drafting.import_dxf", _)) = print_request {
+        app.pick_open_for(&["dxf"], |app, path| {
+            if let Some(path) = path
+                && let Err(error) = app.run("drafting.import_dxf", json!({"path": path}))
+            {
+                app.set_status(error, true);
+            }
+        });
+    } else if let Some((command, params)) = print_request {
+        let (extension, kinds): (&str, &[&str]) = if command == "drafting.export_dxf" { ("dxf", &["dxf"]) } else { ("pdf", &["pdf", "svg"]) };
+        let name = format!("{}.{extension}", app.session.doc.name);
+        app.pick_save_command(&name, kinds, command, params);
+    }
+    if let Some((id, params)) = layer_change
+        && let Err(error) = app.run(id, params)
+    {
+        app.set_status(error, true);
     }
 }
 

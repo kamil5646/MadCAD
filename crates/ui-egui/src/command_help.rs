@@ -54,6 +54,8 @@ pub const DOCUMENTED: &[&str] = &[
     "contact.list",
     "document.inspect",
     "document.units",
+    "drafting.hatch.add",
+    "drafting.to_3d",
     "edit.checkpoint",
     "edit.restore_checkpoint",
     "explode.create",
