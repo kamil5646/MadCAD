@@ -165,3 +165,20 @@ fn the_dxf_keeps_the_layers_their_colours_hatches_and_dimensions() {
     run(&mut empty, "drafting.start", json!({}));
     assert!(refused(&mut empty, "drafting.export_dxf", json!({})).contains("empty"));
 }
+
+#[test]
+fn a_dimension_nobody_moved_prints_outside_the_part() {
+    let mut s = drawing(100.0, 60.0);
+    let sk = super::drafting_sketch(&s.doc).unwrap();
+    let bottom = s.doc.sketch(sk).unwrap().curves[0].id.clone();
+    run(&mut s, "sketch.dimension", json!({"entities": [bottom], "driven": true}));
+    let r = run(&mut s, "drafting.export_dxf", json!({}));
+    let dxf = r["dxf"].as_str().unwrap();
+    // The value's TEXT sits below the bottom side (y < 0), not inside the rectangle.
+    // DXF is code/value line pairs; the TEXT entity's 20 is its insertion point's y.
+    let lines: Vec<&str> = dxf.lines().map(str::trim).collect();
+    let pairs: Vec<(&str, &str)> = lines.chunks(2).filter_map(|p| Some((*p.first()?, *p.get(1)?))).collect();
+    let start = pairs.iter().position(|(c, v)| *c == "0" && *v == "TEXT").unwrap();
+    let y = pairs[start + 1..].iter().take_while(|(c, _)| *c != "0").find(|(c, _)| *c == "20").and_then(|(_, v)| v.parse::<f64>().ok());
+    assert!(y.unwrap() < 0.0, "the value is outside the part: {y:?}");
+}

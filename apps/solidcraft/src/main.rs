@@ -704,7 +704,8 @@ fn http_call(url: &str, timeout: std::time::Duration) -> Result<ureq::http::Resp
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(tls)
-        .https_only(true)
+        // HTTPS only, but for the Biuro build's signed update folder on the home network.
+        .https_only(!solidcraft_ui_egui::update::plain_http_allowed(url))
         .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(5)))
@@ -712,14 +713,7 @@ fn http_call(url: &str, timeout: std::time::Duration) -> Result<ureq::http::Resp
         .max_redirects(3)
         .build()
         .into();
-    // The Biuro build's private channel adds its key (only for its own API URLs) and, for an
-    // asset, asks for the file itself; ureq drops the key when GitHub redirects to the download host.
-    let extra = solidcraft_ui_egui::update::channel_headers(url);
-    let accept = extra.iter().find(|(k, _)| *k == "Accept").map_or("application/vnd.github+json", |(_, v)| v.as_str());
-    let mut request = agent.get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28");
-    for (key, value) in extra.iter().filter(|(k, _)| *k != "Accept") {
-        request = request.header(*key, value.as_str());
-    }
+    let request = agent.get(url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28");
     let response = request.call().map_err(|e| FetchError::Failed(e.to_string()))?;
     let status = response.status().as_u16();
     let header = |k: &str| response.headers().get(k).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());

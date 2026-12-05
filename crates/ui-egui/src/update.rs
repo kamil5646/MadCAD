@@ -29,8 +29,10 @@ use crate::theme::Tokens;
 use crate::ui_kit;
 
 // MadCAD has two update channels that never mix. The public build reads MadCAD's public
-// releases; the build with Send to job in MAD-MAG Biuro (the `biuro` feature) reads only the
-// private MadCAD-Biuro repository, so neither can replace the other.
+// GitHub releases. The build with Send to job in MAD-MAG Biuro (the `biuro` feature) reads only
+// a folder its owner serves on the home network from the computer MAD-MAG Biuro runs on
+// (`packaging/madcad/biuro-updates`): plain HTTP there, so every package list must carry a
+// minisign signature by the owner's key, whose public half the Biuro build is made with.
 #[cfg(not(feature = "biuro"))]
 mod channel {
     pub const REPO: &str = "kamil5646/MadCAD";
@@ -38,62 +40,102 @@ mod channel {
     pub const RELEASES_PAGE: &str = "https://github.com/kamil5646/MadCAD/releases/latest";
     pub const HISTORY: &str = "https://github.com/kamil5646/MadCAD/releases";
     pub const RELEASE_PREFIXES: &[&str] = &["https://github.com/kamil5646/MadCAD/releases/"];
-    /// Public releases need no key.
-    pub const TOKEN: Option<&str> = None;
-    /// Public assets download from their release page links.
-    pub const ASSET_URL_FIELD: &str = "browser_download_url";
+    /// Public releases are checked against their SHA-256 list over HTTPS.
+    pub const PUBLIC_KEY: Option<&str> = None;
 }
 
 #[cfg(feature = "biuro")]
 mod channel {
-    pub const REPO: &str = "kamil5646/MadCAD-Biuro";
-    pub const LATEST_API: &str = "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/latest";
-    pub const RELEASES_PAGE: &str = "https://github.com/kamil5646/MadCAD-Biuro/releases/latest";
-    pub const HISTORY: &str = "https://github.com/kamil5646/MadCAD-Biuro/releases";
-    /// The private repository's release pages, and its assets, which only the API serves.
-    pub const RELEASE_PREFIXES: &[&str] =
-        &["https://github.com/kamil5646/MadCAD-Biuro/releases/", "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/"];
-    /// A read-only key for the private repository, given when the Biuro build is made
-    /// (`MADCAD_BIURO_UPDATE_TOKEN`); without one the Biuro build never checks.
-    pub const TOKEN: Option<&str> = option_env!("MADCAD_BIURO_UPDATE_TOKEN");
-    /// Private assets download through the API (`url`, with the key and `Accept: application/octet-stream`).
-    pub const ASSET_URL_FIELD: &str = "url";
+    pub const REPO: &str = "MadCAD Biuro (local network)";
+    /// The port and path of the update folder on the Biuro computer.
+    pub const PORT: u16 = 8798;
+    pub const PATH: &str = "/madcad-biuro/";
+    /// The owner's minisign public key, given when the Biuro build is made
+    /// (`MADCAD_BIURO_UPDATE_PUBKEY`); without one the Biuro build never checks.
+    pub const PUBLIC_KEY: Option<&str> = option_env!("MADCAD_BIURO_UPDATE_PUBKEY");
 }
 
-/// The repository releases come from.
+/// The computer the Biuro channel's folder is on: the host of the MAD-MAG Biuro address (empty:
+/// this computer).
+#[cfg(feature = "biuro")]
+static FEED_HOST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Point the Biuro channel at the computer of the MAD-MAG Biuro address `address`
+/// (`192.168.1.20:8790`, `http://host:8790`, empty: this computer). Nothing in a public build.
+pub fn set_feed_host(address: &str) {
+    #[cfg(feature = "biuro")]
+    {
+        let rest = address.trim().trim_start_matches("http://").trim_start_matches("https://");
+        let host = rest.split(['/', ':']).next().unwrap_or("").trim();
+        let host = if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) { "127.0.0.1" } else { host };
+        if let Ok(mut h) = FEED_HOST.lock() {
+            *h = host.to_string();
+        }
+    }
+    #[cfg(not(feature = "biuro"))]
+    let _ = address;
+}
+
+/// The Biuro channel's folder, `http://host:8798/madcad-biuro/`.
+#[cfg(feature = "biuro")]
+fn feed_base() -> String {
+    let host = FEED_HOST.lock().map(|h| h.clone()).unwrap_or_default();
+    let host = if host.is_empty() { "127.0.0.1".to_string() } else { host };
+    format!("http://{host}:{}{}", channel::PORT, channel::PATH)
+}
+
+/// The repository (or place) releases come from.
 pub const REPO: &str = channel::REPO;
-/// The one request an update check makes.
+/// The public channel's one request.
+#[cfg(not(feature = "biuro"))]
 pub const LATEST_API: &str = channel::LATEST_API;
-/// Where Download goes when no package fits this installation.
+/// Where Download goes when no package fits (public channel).
+#[cfg(not(feature = "biuro"))]
 pub const RELEASES_PAGE: &str = channel::RELEASES_PAGE;
+/// The key a package list must be signed with (None: the public channel's HTTPS is trusted).
+pub const UPDATE_PUBLIC_KEY: Option<&str> = channel::PUBLIC_KEY;
+
+/// The one request an update check makes.
+pub fn latest_api() -> String {
+    #[cfg(feature = "biuro")]
+    return format!("{}latest.json", feed_base());
+    #[cfg(not(feature = "biuro"))]
+    channel::LATEST_API.to_string()
+}
+
+/// Where Download goes when no package fits this installation.
+fn releases_page() -> String {
+    #[cfg(feature = "biuro")]
+    return feed_base();
+    #[cfg(not(feature = "biuro"))]
+    channel::RELEASES_PAGE.to_string()
+}
 
 /// A release page or asset URL of this build's channel (the trailing slash rules out look-alike
 /// repository names).
 fn is_release_url(url: &str) -> bool {
+    #[cfg(feature = "biuro")]
+    return url.starts_with(&feed_base());
+    #[cfg(not(feature = "biuro"))]
     channel::RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
 }
 
-/// Whether this build's channel can be read: always for the public one; the Biuro one needs its key.
+/// Whether this build's channel can be used: always for the public one; the Biuro one needs the
+/// signing key it checks packages with.
 pub fn channel_ready() -> bool {
-    !cfg!(feature = "biuro") || channel::TOKEN.is_some_and(|t| !t.trim().is_empty())
+    !cfg!(feature = "biuro") || UPDATE_PUBLIC_KEY.is_some_and(|k| !k.trim().is_empty())
 }
 
-/// The headers a request to `url` needs beyond the usual ones: the key, only for the Biuro
-/// channel's own API URLs, and `Accept: application/octet-stream` for its assets (the API then
-/// redirects to the file). Nothing for any other URL, so the key never leaves for another host.
-pub fn channel_headers(url: &str) -> Vec<(&'static str, String)> {
-    const API: &str = "https://api.github.com/repos/kamil5646/MadCAD-Biuro/";
-    let mut headers = Vec::new();
-    if !cfg!(feature = "biuro") || !url.starts_with(API) {
-        return headers;
+/// Whether `url` may be fetched over plain HTTP: only the Biuro channel's own folder on the home
+/// network (its package list is signed); everything else stays HTTPS only.
+pub fn plain_http_allowed(url: &str) -> bool {
+    #[cfg(feature = "biuro")]
+    return url.starts_with(&feed_base());
+    #[cfg(not(feature = "biuro"))]
+    {
+        let _ = url;
+        false
     }
-    if let Some(token) = channel::TOKEN.map(str::trim).filter(|t| !t.is_empty()) {
-        headers.push(("Authorization", format!("Bearer {token}")));
-    }
-    if url.starts_with("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/") {
-        headers.push(("Accept", "application/octet-stream".to_string()));
-    }
-    headers
 }
 
 /// While the app stays open, automatic checks run once a day (every start checks too).
@@ -162,11 +204,15 @@ pub fn comparable(v: &semver::Version) -> semver::Version {
 /// candidate and nightly releases are all tagged `v<version>`), else, for a development build or
 /// a string that is not a version, the release history.
 pub fn release_notes_url(version: &str, release_build: bool) -> String {
-    const HISTORY: &str = channel::HISTORY;
+    #[cfg(feature = "biuro")]
+    let history = feed_base();
+    #[cfg(not(feature = "biuro"))]
+    let history = channel::HISTORY.to_string();
+    let history = history.trim_end_matches('/');
     if release_build && parse_version(version).is_some() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
-        format!("{HISTORY}/tag/v{version}")
+        format!("{history}/tag/v{version}")
     } else {
-        HISTORY.to_string()
+        history.to_string()
     }
 }
 
@@ -577,7 +623,7 @@ impl Release {
             notes.truncate(cut);
             notes.push_str("\n\n…");
         }
-        let page = Some(s("html_url")).filter(|u| is_release_url(u)).unwrap_or_else(|| RELEASES_PAGE.to_string());
+        let page = Some(s("html_url")).filter(|u| is_release_url(u)).unwrap_or_else(releases_page);
         let assets = v
             .get("assets")
             .and_then(Value::as_array)
@@ -586,7 +632,11 @@ impl Release {
             .take(MAX_ASSETS)
             .filter_map(|a| {
                 let name = a.get("name")?.as_str()?.to_string();
-                let url = a.get(channel::ASSET_URL_FIELD)?.as_str()?.to_string();
+                let url = a.get("browser_download_url")?.as_str()?.to_string();
+                // The Biuro folder names its files relative to itself (it is reached by
+                // different addresses from different computers).
+                #[cfg(feature = "biuro")]
+                let url = if url.contains("://") { url } else { format!("{}{}", feed_base(), url.trim_start_matches('/')) };
                 is_release_url(&url).then(|| Asset { name, url, size: a.get("size").and_then(Value::as_u64).unwrap_or(0) })
             })
             .collect();
@@ -820,13 +870,15 @@ fn fetch_latest(feed: Option<&Path>, http: Option<&HttpGet>) -> Result<Release, 
             file.take(MAX_RELEASE_BYTES as u64 + 1).read_to_end(&mut body).map_err(|e| FetchError::Failed(e.to_string()))?;
             body
         }
-        (None, Some(get)) => get(LATEST_API)?,
+        (None, Some(get)) => get(&latest_api())?,
         (None, None) => return Err(FetchError::Failed("no network client".into())),
     };
     Release::parse(&body)
 }
 
 fn start(app: &mut SolveApp, ctx: &egui::Context, manual: bool) {
+    // The Biuro channel's folder is on the computer MAD-MAG Biuro runs on.
+    set_feed_host(&app.preferences.biuro_url);
     let (tx, rx) = std::sync::mpsc::channel();
     app.updater.status = Status::Checking;
     app.updater.rx = Some((rx, manual));

@@ -3,10 +3,8 @@
 # Unsigned by Apple (ad-hoc signature only), like the earlier MadCAD releases.
 #   packaging/madcad/build-mac.sh <version>        -> dist/MadCAD-<version>-mac-arm64.{dmg,zip}
 #   packaging/madcad/build-mac.sh <version> biuro  -> dist/biuro/MadCAD-<version>-mac-arm64.{dmg,zip}
-# The biuro build has Send to job in MAD-MAG Biuro and updates only from the private
-# kamil5646/MadCAD-Biuro releases; it needs MADCAD_BIURO_UPDATE_TOKEN (read-only key to that
-# repository; without it the build never checks) and is published there, never in the public
-# kamil5646/MadCAD releases.
+# The biuro build has Send to job in MAD-MAG Biuro and updates only from its signed folder on the
+# home network (packaging/madcad/biuro-updates), never from the public kamil5646/MadCAD releases.
 set -euo pipefail
 
 VERSION="${1:?usage: build-mac.sh <version> [biuro]}"
@@ -15,7 +13,12 @@ FEATURES=()
 case "$EDITION" in
   public) ;;
   biuro)
-    [[ -n "${MADCAD_BIURO_UPDATE_TOKEN:-}" ]] || echo "biuro: no MADCAD_BIURO_UPDATE_TOKEN (read-only key to kamil5646/MadCAD-Biuro): this build never checks for updates" >&2
+    # The public half of the update signing key (packaging/madcad/biuro-updates/README.md).
+    if [[ -z "${MADCAD_BIURO_UPDATE_PUBKEY:-}" && -f "$HOME/.madcad-biuro/klucz.pub" ]]; then
+      MADCAD_BIURO_UPDATE_PUBKEY="$(tail -1 "$HOME/.madcad-biuro/klucz.pub")"
+    fi
+    export MADCAD_BIURO_UPDATE_PUBKEY="${MADCAD_BIURO_UPDATE_PUBKEY:-}"
+    [[ -n "$MADCAD_BIURO_UPDATE_PUBKEY" ]] || echo "biuro: no update signing key: this build never checks for updates" >&2
     FEATURES=(--features solidcraft/biuro)
     ;;
   *) echo "edition must be public or biuro" >&2; exit 1 ;;

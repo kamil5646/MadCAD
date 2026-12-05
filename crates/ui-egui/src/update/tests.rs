@@ -964,52 +964,61 @@ fn cancel_download_leaves_downloading_immediately() {
     let _ = gate_tx.send(());
 }
 
-/// The two update channels never mix: the public build reads only MadCAD's public releases and
-/// sends no key; the Biuro build reads only the private MadCAD-Biuro releases, sends its key only
-/// to that repository's API, and asks for an asset's file.
+/// The two update channels never mix: the public build reads only MadCAD's public releases over
+/// HTTPS; the Biuro build reads only its signed folder on the home network, at the MAD-MAG Biuro
+/// computer, and fetches nothing else over plain HTTP.
 #[cfg(not(feature = "biuro"))]
 #[test]
-fn the_public_channel_reads_public_releases_and_sends_no_key() {
+fn the_public_channel_reads_public_releases_over_https_only() {
     assert_eq!(REPO, "kamil5646/MadCAD");
     assert!(channel_ready());
-    assert!(!is_release_url("https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v1.0.0"));
-    assert!(!is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1"));
-    for url in [LATEST_API, "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/latest", "https://example.com/"] {
-        assert!(channel_headers(url).is_empty(), "{url}");
+    assert_eq!(latest_api(), LATEST_API);
+    assert!(UPDATE_PUBLIC_KEY.is_none());
+    set_feed_host("192.168.1.71:8790");
+    for url in [LATEST_API, "http://192.168.1.71:8798/madcad-biuro/latest.json", "http://example.com/"] {
+        assert!(!plain_http_allowed(url), "{url}");
     }
+    assert!(!is_release_url("http://192.168.1.71:8798/madcad-biuro/MadCAD-9.0.0-windows-x64.exe"));
 }
 
 #[cfg(feature = "biuro")]
 #[test]
-fn the_biuro_channel_reads_only_its_private_releases() {
-    assert_eq!(REPO, "kamil5646/MadCAD-Biuro");
-    assert!(LATEST_API.starts_with("https://api.github.com/repos/kamil5646/MadCAD-Biuro/"));
-    assert!(is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/7"));
-    assert!(!is_release_url("https://github.com/kamil5646/MadCAD/releases/download/v8.0.13/MadCAD-8.0.13-mac-arm64.dmg"));
-    assert!(!is_release_url("https://api.github.com/repos/kamil5646/MadCAD-Biuro-evil/releases/assets/7"));
-    // The key only ever goes to the private repository's API.
-    for url in ["https://api.github.com/repos/kamil5646/MadCAD/releases/latest", "https://objects.githubusercontent.com/x", "https://example.com/"] {
-        assert!(channel_headers(url).is_empty(), "{url}");
+fn the_biuro_channel_reads_only_its_folder_on_the_biuro_computer() {
+    set_feed_host("http://192.168.1.71:8790");
+    assert_eq!(latest_api(), "http://192.168.1.71:8798/madcad-biuro/latest.json");
+    assert!(plain_http_allowed("http://192.168.1.71:8798/madcad-biuro/MadCAD-9.0.0-windows-x64.exe"));
+    for url in ["http://192.168.1.71:8790/api/jobs", "http://192.168.1.72:8798/madcad-biuro/latest.json", "https://github.com/kamil5646/MadCAD/releases/latest", "http://example.com/"] {
+        assert!(!plain_http_allowed(url), "{url}");
     }
-    let asset = channel_headers("https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/7");
-    assert!(asset.contains(&("Accept", "application/octet-stream".to_string())));
-    assert_eq!(asset.iter().any(|(k, _)| *k == "Authorization"), channel_ready());
+    assert!(!is_release_url("https://github.com/kamil5646/MadCAD/releases/download/v9.0.0/MadCAD-9.0.0-mac-arm64.dmg"));
+    // Empty, or not a host name: this computer.
+    for address in ["", "  ", "bad host!"] {
+        set_feed_host(address);
+        assert_eq!(latest_api(), "http://127.0.0.1:8798/madcad-biuro/latest.json", "{address:?}");
+    }
+    assert_eq!(channel_ready(), UPDATE_PUBLIC_KEY.is_some());
 }
 
 #[cfg(feature = "biuro")]
 #[test]
-fn a_biuro_release_takes_its_assets_from_the_api() {
+fn a_biuro_release_takes_only_its_folders_files() {
+    set_feed_host("192.168.1.71");
+    let base = "http://192.168.1.71:8798/madcad-biuro/";
     let json = serde_json::json!({
-        "tag_name": "v8.0.13", "name": "MadCAD 8.0.13", "body": "", "draft": false, "prerelease": false,
-        "html_url": "https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v8.0.13",
+        "tag_name": "v9.0.0", "name": "MadCAD 9.0.0 Biuro", "body": "", "draft": false, "prerelease": false,
+        "html_url": base,
         "assets": [
-            {"name": "MadCAD-8.0.13-mac-arm64.dmg", "size": 10, "url": "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1",
-             "browser_download_url": "https://github.com/kamil5646/MadCAD-Biuro/releases/download/v8.0.13/MadCAD-8.0.13-mac-arm64.dmg"},
-            {"name": "evil.dmg", "size": 1, "url": "https://example.com/evil.dmg"}
+            {"name": "MadCAD-9.0.0-windows-x64.exe", "size": 10, "browser_download_url": format!("{base}MadCAD-9.0.0-windows-x64.exe")},
+            {"name": "evil.exe", "size": 1, "browser_download_url": "http://example.com/evil.exe"}
         ]
     });
     let r = Release::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
-    assert_eq!(r.page, "https://github.com/kamil5646/MadCAD-Biuro/releases/tag/v8.0.13");
-    assert_eq!(r.assets.len(), 1, "only the channel's own assets");
-    assert_eq!(r.assets[0].url, "https://api.github.com/repos/kamil5646/MadCAD-Biuro/releases/assets/1");
+    assert_eq!(r.assets.len(), 1, "only the folder's own files");
+    assert_eq!(r.page, base);
+    // Relative names resolve against the address this computer reaches the folder by.
+    let json = serde_json::json!({"tag_name": "v9.0.0", "body": "", "draft": false, "prerelease": false,
+        "assets": [{"name": "MadCAD-9.0.0-windows-x64.exe", "size": 10, "browser_download_url": "MadCAD-9.0.0-windows-x64.exe"}]});
+    let r = Release::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(r.assets[0].url, format!("{base}MadCAD-9.0.0-windows-x64.exe"));
+    assert_eq!(r.page, base, "no page: the folder");
 }

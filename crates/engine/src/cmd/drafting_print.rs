@@ -235,16 +235,41 @@ fn collect(s: &Session, sk: &Sketch, profiles: &[solidcraft_sketch::Profile], id
     Marks { strokes, dims }
 }
 
+/// Where a dimension's value goes on paper: where it was placed, else, for a linear dimension, at
+/// the usual distance on the side away from `centre` (the drawing's middle), so a dimension
+/// nobody moved stands outside the part, as drawings have them, not across its hatching.
+fn outward(frame: &DimFrame, text: Option<Vec2>, px: f64, centre: Vec2) -> Option<Vec2> {
+    if text.is_some() {
+        return text;
+    }
+    let DimFrame::Linear { p0, p1, dir } = *frame else { return None };
+    let t = solidcraft_sketch::default_text_offset(frame, px);
+    let (m, n) = ((p0 + p1) * 0.5, dir.perp());
+    let inside = (m + n * t.y).dist(centre) < m.dist(centre);
+    Some(if inside { Vec2::new(t.x, -t.y) } else { t })
+}
+
+/// The middle of the box around `points` (the origin for none).
+fn middle<'a>(points: impl Iterator<Item = &'a Vec2>) -> Vec2 {
+    let (mut lo, mut hi) = (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY));
+    for p in points {
+        lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+        hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    if lo.x.is_finite() { (lo + hi) * 0.5 } else { Vec2::ZERO }
+}
+
 /// The page: the drawing at `k` sketch mm per paper mm, centred in the drawing area.
 fn layout(marks: &Marks, k: f64, size: Vec2) -> (Vec<PrintItem>, Vec2, Vec2) {
     // Dimensions print black, as a drawing's annotations do.
     let dim_rgb = [0, 0, 0];
     // Dimension lines in sketch units, at this scale: arrows 3 mm, values TEXT_MM tall.
     let px = 3.0 / 9.0 * k;
+    let drawing_middle = middle(marks.strokes.iter().flat_map(|s| s.0.iter()));
     let mut dim_marks: Vec<(Vec<Vec<Vec2>>, Vec<(Vec2, Vec2)>, Vec2, &str)> = Vec::new();
     for (frame, text, value, reach) in &marks.dims {
         let half = Vec2::new((text_width(value, TEXT_MM) * 0.5 + 1.0) * k, (TEXT_MM * 0.5 + 0.8) * k);
-        let l = dim_layout_reaching(frame, *text, px, half, *reach);
+        let l = dim_layout_reaching(frame, outward(frame, *text, px, drawing_middle), px, half, *reach);
         dim_marks.push((l.lines, l.arrows, l.text, value.as_str()));
     }
     let (mut lo, mut hi) = (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY));
@@ -472,11 +497,13 @@ fn export_dxf(s: &mut Session, p: &Value) -> Result<Value> {
     if !sk.view.hide_dimensions {
         // Laid out as on a 1:1 print: 3 mm arrows, 3.5 mm values.
         let px = 3.0 / 9.0;
+        let polylines: Vec<Vec<Vec2>> = (0..sk.curves.len()).map(|i| sk.polyline(i)).collect();
+        let drawing_middle = middle(polylines.iter().flatten());
         for c in sk.constraints.iter().filter(|c| c.kind.is_dimension()) {
             let Some(frame) = dim_frame(sk, &c.kind) else { continue };
             let value = dimension_text(&frame, unit);
             let half = Vec2::new(text_width(&value, TEXT_MM) * 0.5 + 1.0, TEXT_MM * 0.5 + 0.8);
-            let l = dim_layout_reaching(&frame, c.text, px, half, dim_reach(sk, &c.kind));
+            let l = dim_layout_reaching(&frame, outward(&frame, c.text, px, drawing_middle), px, half, dim_reach(sk, &c.kind));
             for line in l.lines {
                 entities.push(DxfEntity { layer: dims_layer.clone(), shape: DxfShape::Polyline { points: line } });
             }
