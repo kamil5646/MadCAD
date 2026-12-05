@@ -78,6 +78,10 @@ fn merged_locales() -> Result<(), String> {
         .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect())
         .unwrap_or_default();
     files.sort();
+    // MadCAD: the strings of Send to job in MAD-MAG Biuro go only into the build with the `biuro`
+    // feature (public builds don't carry the company's names or addresses).
+    let biuro = std::env::var_os("CARGO_FEATURE_BIURO").is_some();
+    files.retain(|f| biuro || !f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("madcad-biuro")));
     for file in files {
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let map: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> =

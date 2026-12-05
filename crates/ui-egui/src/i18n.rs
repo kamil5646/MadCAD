@@ -497,7 +497,9 @@ mod tests {
     #[test]
     fn pending_messages_are_in_the_catalogs() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/locales/pending");
-        for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
+        // MadCAD: Send to job's strings are built in with the `biuro` feature only (build.rs).
+        let biuro_file = |e: &std::fs::DirEntry| !cfg!(feature = "biuro") && e.file_name().to_string_lossy().starts_with("madcad-biuro");
+        for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "json") && !biuro_file(e)) {
             let pending: BTreeMap<String, Messages> = serde_json::from_str(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
             for (locale, messages) in pending {
                 for (id, text) in messages {
@@ -771,6 +773,10 @@ mod tests {
             for call in [".tr(\"", "i18n::tr(\"", "i18n::format(\""] {
                 for tail in source.split(call).skip(1) {
                     let id = tail.split('"').next().unwrap();
+                    // MadCAD: Send to job's strings exist with the `biuro` feature only.
+                    if !cfg!(feature = "biuro") && id.starts_with("biuro.") {
+                        continue;
+                    }
                     assert!(ENGLISH.messages().contains_key(id), "missing English message: {id}");
                 }
             }
@@ -842,7 +848,14 @@ mod tests {
                 continue;
             }
             let shown = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+            // MadCAD: Send to job (biuro.rs) and its strings are built with the `biuro` feature only.
+            if !cfg!(feature = "biuro") && shown == "biuro.rs" {
+                continue;
+            }
             for (literal, id_only) in literals_in(&context, path, source) {
+                if !cfg!(feature = "biuro") && literal.starts_with("biuro.") {
+                    continue;
+                }
                 // A literal with no letters (`×`, `↑`) has no language: there is nothing to
                 // translate, and no entry to want. An empty literal is a blank spacer cell.
                 if !literal.chars().any(char::is_alphabetic) {
