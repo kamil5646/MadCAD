@@ -64,9 +64,13 @@ arboard = { version = "3.6", default-features = false, features = ["image-data"]
 pollster = { workspace = true }
 
 [features]
-# Send to job in MAD-MAG Biuro (File view): a MadCAD integration for one company's office program.
-# Off in the public builds; a private build turns it on with `--features biuro`.
+default = ["biuro"]
+# Send to job in MAD-MAG Biuro (File view). On in every MadCAD build; release notes, the site and
+# the README don't describe it.
 biuro = []
+# Updates from a signed folder on the home network instead of GitHub (src/update.rs). Off: kept
+# only for the builds that moved to GitHub through it.
+local-updates = []
 
 [build-dependencies]
 serde_json = { workspace = true }

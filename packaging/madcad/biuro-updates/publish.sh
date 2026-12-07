@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the MadCAD Biuro packages for macOS and Windows and publishes them in the update folder
-# served on the home network (README.md).   packaging/madcad/biuro-updates/publish.sh <version>
+# Publishes MadCAD's ordinary macOS and Windows packages in the signed update folder served on the
+# home network, for the builds that still read it (README.md). Those packages update from GitHub
+# afterwards.   packaging/madcad/biuro-updates/publish.sh <version>
 set -euo pipefail
 VERSION="${1:?usage: publish.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -8,17 +9,16 @@ KEYS="$HOME/.madcad-biuro"
 SERVED="${MADCAD_BIURO_SERVED:-$HOME/MadCAD-Biuro-aktualizacje}"
 OUT="$SERVED/madcad-biuro"
 [[ -f "$KEYS/klucz.sec" && -f "$KEYS/klucz.pub" ]] || { echo "no signing key in $KEYS (minisign -G -W -p $KEYS/klucz.pub -s $KEYS/klucz.sec)" >&2; exit 1; }
-export MADCAD_BIURO_UPDATE_PUBKEY="$(tail -1 "$KEYS/klucz.pub")"
 export SOLIDCRAFT_VERSION="$VERSION"
 
 # macOS
-bash "$ROOT/packaging/madcad/build-mac.sh" "$VERSION" biuro
-MAC="$ROOT/dist/biuro/MadCAD-$VERSION-mac-arm64.dmg"
+bash "$ROOT/packaging/madcad/build-mac.sh" "$VERSION"
+MAC="$ROOT/dist/MadCAD-$VERSION-mac-arm64.dmg"
 
 # Windows: the standalone .exe, cross-built (as the Windows CI builds it: no LTO, no debug info).
 (cd "$ROOT" && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=0 \
-  cargo xwin build --locked --release -p solidcraft --features solidcraft/biuro --target x86_64-pc-windows-msvc)
-WIN="$ROOT/dist/biuro/MadCAD-$VERSION-windows-x64.exe"
+  cargo xwin build --locked --release -p solidcraft --target x86_64-pc-windows-msvc)
+WIN="$ROOT/dist/MadCAD-$VERSION-windows-x64.exe"
 cp "${CARGO_TARGET_DIR:-$ROOT/target}/x86_64-pc-windows-msvc/release/solidcraft.exe" "$WIN"
 
 # The folder: packages, signed list, latest.json; swapped in whole.

@@ -1,5 +1,5 @@
 // The Biuro build skips the unsigned-package fixtures, which leaves some helpers unused there.
-#![cfg_attr(feature = "biuro", allow(dead_code))]
+#![cfg_attr(feature = "local-updates", allow(dead_code))]
 use super::install::*;
 use super::{Asset, FetchError, InstallKind, Release};
 use std::io::Write;
@@ -105,7 +105,7 @@ fn net(files: Vec<(String, Vec<u8>)>) -> Net {
     }
 }
 
-#[cfg(not(feature = "biuro"))] // unsigned package fixtures; the Biuro channel requires a signature
+#[cfg(not(feature = "local-updates"))] // unsigned package fixtures; the Biuro channel requires a signature
 #[test]
 fn an_appimage_is_replaced_only_when_it_verifies() {
     let dir = scratch("appimage");
@@ -182,7 +182,7 @@ fn an_appimage_is_replaced_only_when_it_verifies() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(not(feature = "biuro"))] // unsigned package fixtures; the Biuro channel requires a signature
+#[cfg(not(feature = "local-updates"))] // unsigned package fixtures; the Biuro channel requires a signature
 #[test]
 fn the_portable_zip_swaps_both_executables() {
     let dir = scratch("portable");
@@ -254,7 +254,7 @@ fn windows_installer_is_followed_by_the_new_version() {
     assert!(out.iter().any(|a| a == "-Command"));
 }
 
-#[cfg(not(feature = "biuro"))] // unsigned package fixtures; the Biuro channel requires a signature
+#[cfg(not(feature = "local-updates"))] // unsigned package fixtures; the Biuro channel requires a signature
 #[test]
 fn an_updated_appimage_takes_the_release_file_name() {
     let new = |p: &str| release_named(Path::new(p), "v0.17.0", "x86_64");
@@ -287,7 +287,7 @@ fn an_updated_appimage_takes_the_release_file_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn installation_refreshes_the_release_and_verifies_the_final_package() {
     let dir = scratch("refresh");

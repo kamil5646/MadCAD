@@ -172,7 +172,7 @@ fn release() -> Release {
     Release::parse(body.to_string().as_bytes()).unwrap()
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn each_installation_gets_its_own_file() {
     let r = release();
@@ -219,7 +219,7 @@ fn each_installation_gets_its_own_file() {
     assert_eq!(InstallKind::WindowsMsi.update_command(None), None);
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn release_answers_are_checked() {
     let r = release();
@@ -654,7 +654,7 @@ fn release_note_links_keep_their_web_targets() {
     assert_eq!(links, vec![("guide".into(), Some("https://docs.solidcraft.io/guide".into())), ("file".into(), None), ("rel".into(), None)]);
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn releases_under_either_owner_are_accepted() {
     // MadCAD: only MadCAD's own releases; SolidCraft's (either owner) are not MadCAD's updates.
@@ -683,7 +683,7 @@ fn releases_under_either_owner_are_accepted() {
     assert!(!is_release_url("https://github.com/kamil5646/MadCAD/issues/1"));
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn the_version_links_to_its_release_notes() {
     // A release build opens the page of its own release; stable, candidate and nightly tags all exist.
@@ -875,7 +875,7 @@ fn periodic_checks_refresh_the_offered_label() {
     assert!(h.widget(&format!("Update to {first}")).is_none());
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn install_selection_refreshes_the_button_and_progress_before_completion() {
     let dir = scratch();
@@ -918,7 +918,7 @@ fn install_selection_refreshes_the_button_and_progress_before_completion() {
     tx.send(()).unwrap();
 }
 
-#[cfg(not(feature = "biuro"))] // public channel fixtures
+#[cfg(not(feature = "local-updates"))] // public channel fixtures
 #[test]
 fn cancel_download_leaves_downloading_immediately() {
     // Cancel must clear the job from the UI at once so the card leaves "Downloading" without
@@ -967,7 +967,7 @@ fn cancel_download_leaves_downloading_immediately() {
 /// The two update channels never mix: the public build reads only MadCAD's public releases over
 /// HTTPS; the Biuro build reads only its signed folder on the home network, at the MAD-MAG Biuro
 /// computer, and fetches nothing else over plain HTTP.
-#[cfg(not(feature = "biuro"))]
+#[cfg(not(feature = "local-updates"))]
 #[test]
 fn the_public_channel_reads_public_releases_over_https_only() {
     assert_eq!(REPO, "kamil5646/MadCAD");
@@ -981,7 +981,7 @@ fn the_public_channel_reads_public_releases_over_https_only() {
     assert!(!is_release_url("http://192.168.1.71:8798/madcad-biuro/MadCAD-9.0.0-windows-x64.exe"));
 }
 
-#[cfg(feature = "biuro")]
+#[cfg(feature = "local-updates")]
 #[test]
 fn the_biuro_channel_reads_only_its_folder_on_the_biuro_computer() {
     set_feed_host("http://192.168.1.71:8790");
@@ -999,7 +999,7 @@ fn the_biuro_channel_reads_only_its_folder_on_the_biuro_computer() {
     assert_eq!(channel_ready(), UPDATE_PUBLIC_KEY.is_some());
 }
 
-#[cfg(feature = "biuro")]
+#[cfg(feature = "local-updates")]
 #[test]
 fn a_biuro_release_takes_only_its_folders_files() {
     set_feed_host("192.168.1.71");

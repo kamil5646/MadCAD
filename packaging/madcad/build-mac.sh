@@ -2,34 +2,15 @@
 # Builds MadCAD.app and a DMG for Apple Silicon from this tree (a SolidCraft fork).
 # Unsigned by Apple (ad-hoc signature only), like the earlier MadCAD releases.
 #   packaging/madcad/build-mac.sh <version>        -> dist/MadCAD-<version>-mac-arm64.{dmg,zip}
-#   packaging/madcad/build-mac.sh <version> biuro  -> dist/biuro/MadCAD-<version>-mac-arm64.{dmg,zip}
-# The biuro build has Send to job in MAD-MAG Biuro and updates only from its signed folder on the
-# home network (packaging/madcad/biuro-updates), never from the public kamil5646/MadCAD releases.
 set -euo pipefail
 
-VERSION="${1:?usage: build-mac.sh <version> [biuro]}"
-EDITION="${2:-public}"
-FEATURES=()
-case "$EDITION" in
-  public) ;;
-  biuro)
-    # The public half of the update signing key (packaging/madcad/biuro-updates/README.md).
-    if [[ -z "${MADCAD_BIURO_UPDATE_PUBKEY:-}" && -f "$HOME/.madcad-biuro/klucz.pub" ]]; then
-      MADCAD_BIURO_UPDATE_PUBKEY="$(tail -1 "$HOME/.madcad-biuro/klucz.pub")"
-    fi
-    export MADCAD_BIURO_UPDATE_PUBKEY="${MADCAD_BIURO_UPDATE_PUBKEY:-}"
-    [[ -n "$MADCAD_BIURO_UPDATE_PUBKEY" ]] || echo "biuro: no update signing key: this build never checks for updates" >&2
-    FEATURES=(--features solidcraft/biuro)
-    ;;
-  *) echo "edition must be public or biuro" >&2; exit 1 ;;
-esac
+VERSION="${1:?usage: build-mac.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HERE="$ROOT/packaging/madcad"
 BUNDLE_ID="pl.kamilkasprzak.madcad8"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 WORK="$TARGET_DIR/madcad-package"
 DIST="$ROOT/dist"
-[[ "$EDITION" == biuro ]] && DIST="$ROOT/dist/biuro"
 APP="$WORK/MadCAD.app"
 
 # Refuse mismatched metadata and accidental Intel builds under an arm64 asset name.
@@ -39,7 +20,7 @@ WORKSPACE_VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*
 export MACOSX_DEPLOYMENT_TARGET=11.0
 # A release build (update::release_build): the in-app update check and the usage statistics run.
 export SOLIDCRAFT_VERSION="$VERSION"
-(cd "$ROOT" && cargo build --locked --release -p solidcraft -p solidcraft-cli ${FEATURES[@]+"${FEATURES[@]}"})
+(cd "$ROOT" && cargo build --locked --release -p solidcraft -p solidcraft-cli)
 
 rm -rf "$WORK"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Licenses" "$DIST"

@@ -8,11 +8,13 @@ publish = false
 default-run = "solidcraft"
 
 [features]
-default = ["raytrace-cpu", "bundled-render-library"]
+default = ["raytrace-cpu", "bundled-render-library", "biuro"]
 bundled-render-library = ["solidcraft-engine/bundled-render-library"]
 raytrace-cpu = ["solidcraft-engine/raytrace-cpu"]
-# Send to job in MAD-MAG Biuro: off in the public builds (crates/ui-egui/src/biuro.rs).
+# Send to job in MAD-MAG Biuro (crates/ui-egui/src/biuro.rs): on in every build.
 biuro = ["solidcraft-ui-egui/biuro"]
+# Updates from a signed folder on the home network (crates/ui-egui/src/update.rs); off.
+local-updates = ["solidcraft-ui-egui/local-updates"]
 
 # The workspace lints, except unsafe_code: denied, not forbidden, so that src/open_documents.rs
 # (macOS file-open events), src/native_crash.rs (Windows exception filter), src/native_crash_macos.rs

@@ -28,12 +28,11 @@ use crate::SolveApp;
 use crate::theme::Tokens;
 use crate::ui_kit;
 
-// MadCAD has two update channels that never mix. The public build reads MadCAD's public
-// GitHub releases. The build with Send to job in MAD-MAG Biuro (the `biuro` feature) reads only
-// a folder its owner serves on the home network from the computer MAD-MAG Biuro runs on
+// MadCAD updates from its GitHub releases. The `local-updates` feature (off) reads instead a
+// folder served on the home network from the MAD-MAG Biuro computer
 // (`packaging/madcad/biuro-updates`): plain HTTP there, so every package list must carry a
-// minisign signature by the owner's key, whose public half the Biuro build is made with.
-#[cfg(not(feature = "biuro"))]
+// minisign signature by the owner's key, whose public half such a build is made with.
+#[cfg(not(feature = "local-updates"))]
 mod channel {
     pub const REPO: &str = "kamil5646/MadCAD";
     pub const LATEST_API: &str = "https://api.github.com/repos/kamil5646/MadCAD/releases/latest";
@@ -44,7 +43,7 @@ mod channel {
     pub const PUBLIC_KEY: Option<&str> = None;
 }
 
-#[cfg(feature = "biuro")]
+#[cfg(feature = "local-updates")]
 mod channel {
     pub const REPO: &str = "MadCAD Biuro (local network)";
     /// The port and path of the update folder on the Biuro computer.
@@ -57,13 +56,13 @@ mod channel {
 
 /// The computer the Biuro channel's folder is on: the host of the MAD-MAG Biuro address (empty:
 /// this computer).
-#[cfg(feature = "biuro")]
+#[cfg(feature = "local-updates")]
 static FEED_HOST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Point the Biuro channel at the computer of the MAD-MAG Biuro address `address`
 /// (`192.168.1.20:8790`, `http://host:8790`, empty: this computer). Nothing in a public build.
 pub fn set_feed_host(address: &str) {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     {
         let rest = address.trim().trim_start_matches("http://").trim_start_matches("https://");
         let host = rest.split(['/', ':']).next().unwrap_or("").trim();
@@ -72,12 +71,12 @@ pub fn set_feed_host(address: &str) {
             *h = host.to_string();
         }
     }
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     let _ = address;
 }
 
 /// The Biuro channel's folder, `http://host:8798/madcad-biuro/`.
-#[cfg(feature = "biuro")]
+#[cfg(feature = "local-updates")]
 fn feed_base() -> String {
     let host = FEED_HOST.lock().map(|h| h.clone()).unwrap_or_default();
     let host = if host.is_empty() { "127.0.0.1".to_string() } else { host };
@@ -87,51 +86,51 @@ fn feed_base() -> String {
 /// The repository (or place) releases come from.
 pub const REPO: &str = channel::REPO;
 /// The public channel's one request.
-#[cfg(not(feature = "biuro"))]
+#[cfg(not(feature = "local-updates"))]
 pub const LATEST_API: &str = channel::LATEST_API;
 /// Where Download goes when no package fits (public channel).
-#[cfg(not(feature = "biuro"))]
+#[cfg(not(feature = "local-updates"))]
 pub const RELEASES_PAGE: &str = channel::RELEASES_PAGE;
 /// The key a package list must be signed with (None: the public channel's HTTPS is trusted).
 pub const UPDATE_PUBLIC_KEY: Option<&str> = channel::PUBLIC_KEY;
 
 /// The one request an update check makes.
 pub fn latest_api() -> String {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     return format!("{}latest.json", feed_base());
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     channel::LATEST_API.to_string()
 }
 
 /// Where Download goes when no package fits this installation.
 fn releases_page() -> String {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     return feed_base();
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     channel::RELEASES_PAGE.to_string()
 }
 
 /// A release page or asset URL of this build's channel (the trailing slash rules out look-alike
 /// repository names).
 fn is_release_url(url: &str) -> bool {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     return url.starts_with(&feed_base());
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     channel::RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
 }
 
 /// Whether this build's channel can be used: always for the public one; the Biuro one needs the
 /// signing key it checks packages with.
 pub fn channel_ready() -> bool {
-    !cfg!(feature = "biuro") || UPDATE_PUBLIC_KEY.is_some_and(|k| !k.trim().is_empty())
+    !cfg!(feature = "local-updates") || UPDATE_PUBLIC_KEY.is_some_and(|k| !k.trim().is_empty())
 }
 
 /// Whether `url` may be fetched over plain HTTP: only the Biuro channel's own folder on the home
 /// network (its package list is signed); everything else stays HTTPS only.
 pub fn plain_http_allowed(url: &str) -> bool {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     return url.starts_with(&feed_base());
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     {
         let _ = url;
         false
@@ -204,9 +203,9 @@ pub fn comparable(v: &semver::Version) -> semver::Version {
 /// candidate and nightly releases are all tagged `v<version>`), else, for a development build or
 /// a string that is not a version, the release history.
 pub fn release_notes_url(version: &str, release_build: bool) -> String {
-    #[cfg(feature = "biuro")]
+    #[cfg(feature = "local-updates")]
     let history = feed_base();
-    #[cfg(not(feature = "biuro"))]
+    #[cfg(not(feature = "local-updates"))]
     let history = channel::HISTORY.to_string();
     let history = history.trim_end_matches('/');
     if release_build && parse_version(version).is_some() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
@@ -635,7 +634,7 @@ impl Release {
                 let url = a.get("browser_download_url")?.as_str()?.to_string();
                 // The Biuro folder names its files relative to itself (it is reached by
                 // different addresses from different computers).
-                #[cfg(feature = "biuro")]
+                #[cfg(feature = "local-updates")]
                 let url = if url.contains("://") { url } else { format!("{}{}", feed_base(), url.trim_start_matches('/')) };
                 is_release_url(&url).then(|| Asset { name, url, size: a.get("size").and_then(Value::as_u64).unwrap_or(0) })
             })
