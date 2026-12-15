@@ -563,7 +563,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         });
     } else if let Some((command, params)) = print_request {
         let (extension, kinds): (&str, &[&str]) = if command == "drafting.export_dxf" { ("dxf", &["dxf"]) } else { ("pdf", &["pdf", "svg"]) };
-        let name = format!("{}.{extension}", app.session.doc.name);
+        let name = format!("{}.{extension}", app.session.save_as_name());
         app.pick_save_command(&name, kinds, command, params);
     }
     if let Some((id, params)) = layer_change

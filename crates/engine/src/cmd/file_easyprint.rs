@@ -64,7 +64,7 @@ pub(super) fn open_in_easyprint(s: &mut Session, p: &Value) -> Result<Value> {
         let mb = bytes.len().div_ceil(1_000_000);
         return Err(bad(cmd, format!("the model is {mb} MB and EasyPrint takes {} MB at most: send fewer bodies", MAX_BYTES / 1_000_000)));
     }
-    let name = easyprint::file_name(&s.doc.name, ext);
+    let name = easyprint::file_name(&s.save_as_name(), ext);
     let size = bytes.len();
     upload(&name, bytes).map_err(|e| bad(cmd, e))?;
     let mut out = json!({"file_name": name, "bytes": size, "format": ext, "stl_fallback": fell_back, "uploading": true});

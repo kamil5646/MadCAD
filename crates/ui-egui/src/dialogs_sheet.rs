@@ -510,7 +510,8 @@ pub fn start_export(app: &mut SolveApp, id: &str) -> bool {
 }
 
 fn export_flat(app: &mut SolveApp, body: &str, extension: &str) -> String {
-    let name = format!("{}-{body}.{extension}", app.session.doc.name);
+    let others = app.session.model.state().bodies.len() > 1;
+    let name = format!("{}.{extension}", crate::toolbar::export_name(app, Some(body), others, &format!("{}-{body}", app.session.doc.name)));
     let body = body.to_string();
     let command = if extension == "csv" { "sheet.export_bend_table" } else { "sheet.export_dxf" };
     app.pick_save(&name, &[extension], move |app, path| {

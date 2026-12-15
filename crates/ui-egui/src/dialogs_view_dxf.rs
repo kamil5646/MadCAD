@@ -45,7 +45,7 @@ pub fn run(app: &mut SolveApp, dashed: bool, tolerance: f64) -> Result<(), Strin
     app.preferences.view_dxf_dashed = dashed;
     app.preferences.view_dxf_tolerance = tolerance;
     let camera = app.cam;
-    app.pick_save(&format!("{}-view.dxf", app.session.doc.name), &["dxf"], move |app, path| {
+    app.pick_save(&format!("{}-view.dxf", app.session.save_as_name()), &["dxf"], move |app, path| {
         if let Some(path) = path {
             let params = json!({"camera":camera,"hidden":if dashed {"dashed"} else {"omit"},"tolerance":tolerance,"path":path});
             let mut request = crate::file_load::Request::new(&path, crate::file_load::Kind::ExportDxf);

@@ -846,13 +846,34 @@ fn download_design(app: &mut SolveApp) {
     }
 }
 
+/// The file name (without its extension) an export of one object offers. A saved design lends it
+/// the name of its file, as in Fusion 360, with the object's own name after it only when the
+/// design holds more than that object (`others`). A design never saved offers `unsaved`.
+pub(crate) fn export_name(app: &SolveApp, object: Option<&str>, others: bool, unsaved: &str) -> String {
+    if app.session.path.is_none() {
+        return unsaved.to_string();
+    }
+    let design = app.session.save_as_name();
+    match object.map(str::trim).filter(|o| others && !o.is_empty()) {
+        Some(object) => format!("{design}-{object}"),
+        None => design,
+    }
+}
+
+/// [`export_name`] for an export of `bodies` (none given: the whole design).
+pub(crate) fn export_bodies_name(app: &SolveApp, bodies: &[String]) -> String {
+    let unsaved = bodies.first().unwrap_or(&app.session.doc.name);
+    let only = if let [body] = bodies { Some(body.as_str()) } else { None };
+    export_name(app, only, app.session.model.state().bodies.len() > 1, unsaved)
+}
+
 pub(crate) fn export(app: &mut SolveApp, ext: &str) {
     export_as(app, ext, None);
 }
 
 /// Export to a file with extension `ext`, in `format` when the extension alone doesn't name it.
 fn export_as(app: &mut SolveApp, ext: &str, format: Option<&str>) {
-    let name = format!("{}.{ext}", app.session.doc.name);
+    let name = format!("{}.{ext}", app.session.save_as_name());
     let format = format.map(str::to_string);
     app.pick_save(&name, &[ext], move |app, path| {
         let Some(path) = path else { return };
@@ -3393,6 +3414,34 @@ mod header_report_tests {
         let name = offered.borrow().last().map(|(n, _)| n.clone()).unwrap();
         assert!(name.ends_with(".sc"), "Save As offers .sc: {name}");
         assert!(h.dir.join(&name).is_file() && old.is_file(), "Save As leaves the .solidcraft file as it was");
+    }
+
+    /// After a save every export offers the saved file's name, as Fusion 360 does, not "Body1";
+    /// one body of several keeps its own name behind it, so the files do not replace each other.
+    #[test]
+    fn exports_offer_the_saved_files_name() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("solid.box", json!({"length":2,"width":3,"height":4})).unwrap();
+        let first = h.app.session.model.state().bodies[0].name.clone();
+        assert_eq!(export_bodies_name(&h.app, std::slice::from_ref(&first)), first, "not saved yet");
+        let path = h.dir.join("gumka San-Met.sc");
+        h.app.run("file.save_as", json!({"path": path.to_string_lossy()})).unwrap();
+        assert_eq!(export_bodies_name(&h.app, std::slice::from_ref(&first)), "gumka San-Met");
+        assert_eq!(export_bodies_name(&h.app, &[]), "gumka San-Met");
+        let offered = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let seen = offered.clone();
+        h.app.services.pick_save = Some(Box::new(move |name, _| {
+            seen.borrow_mut().push(name.to_string());
+            Box::pin(std::future::ready(None))
+        }));
+        export(&mut h.app, "step");
+        h.frames(3);
+        assert_eq!(*offered.borrow(), ["gumka San-Met.step"]);
+        h.app.run("solid.box", json!({"length":1,"width":1,"height":1,"operation":"new"})).unwrap();
+        let bodies: Vec<String> = h.app.session.model.state().bodies.iter().map(|b| b.name.clone()).collect();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(export_bodies_name(&h.app, &bodies[1..]), format!("gumka San-Met-{}", bodies[1]));
+        assert_eq!(export_bodies_name(&h.app, &bodies), "gumka San-Met");
     }
 
     /// #8329: Save As (and Save a Copy) offer the name of the file the design came from, not the
