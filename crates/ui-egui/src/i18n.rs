@@ -302,6 +302,18 @@ impl Locale {
             let message = self.format("diagnostic.empty_boolean_component", &[("component", &component), ("body", &body), ("other", &other)]);
             return format!("{before}{message}{after}");
         }
+        // A Boolean refused by the kernel's retry check: its message names coordinates and
+        // retry strategies, which say nothing to someone modelling. The plain advice instead
+        // (the full text stays in the dialog's error for an issue report).
+        for (verb, id) in [
+            ("join", "diagnostic.boolean_refused_join"),
+            ("cut", "diagnostic.boolean_refused_cut"),
+            ("intersect", "diagnostic.boolean_refused_intersect"),
+        ] {
+            if let Some((before, _)) = text.split_once(&format!("the {verb} could not be computed reliably:")) {
+                return format!("{before}{}", self.text(id));
+            }
+        }
         text.to_string()
     }
 
@@ -447,6 +459,21 @@ mod tests {
         assert_eq!(super::match_system_tags(&tags(&["xx-YY"])), "en", "unknown: English");
         assert_eq!(super::match_system_tags(&tags(&[])), "en", "nothing: English");
         assert_eq!(super::match_system_tags(&tags(&["xx-YY", "de-DE"])), "de", "the first tag that matches wins");
+    }
+
+    /// A Boolean the kernel refused is shown as plain advice, in the user's language.
+    #[test]
+    fn a_refused_boolean_reads_as_plain_advice() {
+        let raw = "the join could not be computed reliably: it would change the body away from the tool, at (-14.372, -12.004, 7.233) \
+                   (outside the tool's region). The result was refused rather than kept wrong; where the bodies only touch (faces flush \
+                   with each other), overlapping them slightly usually helps (temporary coincident-face separation up to 8.584080e-1 mm per face)";
+        let pl = super::Locale::for_language("pl").diagnostic(raw);
+        assert!(pl.starts_with("Nie udało się dokładnie połączyć brył"), "{pl}");
+        assert!(!pl.contains("-14.372"), "{pl}");
+        let en = super::Locale::for_language("en").diagnostic(&format!("Extrude1: {raw}"));
+        assert!(en.starts_with("Extrude1: The bodies could not be joined exactly"), "{en}");
+        let cut = super::Locale::for_language("pl").diagnostic("the cut could not be computed reliably: it came out empty. x");
+        assert!(cut.starts_with("Nie udało się dokładnie wyciąć"), "{cut}");
     }
 
     /// Tests name English words, so the PC's own language never reaches them (#10297).

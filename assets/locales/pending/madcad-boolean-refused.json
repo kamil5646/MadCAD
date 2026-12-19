@@ -1,0 +1,12 @@
+{
+  "en": {
+    "diagnostic.boolean_refused_join": "The bodies could not be joined exactly, so the result was not kept (it would have been wrong). If they only touch face to face, move or lengthen one by about 0.5 mm so that it goes slightly into the other.",
+    "diagnostic.boolean_refused_cut": "The cut could not be made exactly, so the result was not kept (it would have been wrong). If the tool only touches the body face to face, make it go slightly through the body (about 0.5 mm).",
+    "diagnostic.boolean_refused_intersect": "The intersection could not be made exactly, so the result was not kept (it would have been wrong)."
+  },
+  "pl": {
+    "diagnostic.boolean_refused_join": "Nie udało się dokładnie połączyć brył, więc wyniku nie zapisano (byłby błędny). Jeśli bryły tylko stykają się ścianami, przesuń albo wydłuż jedną o ok. 0,5 mm, tak żeby lekko weszła w drugą.",
+    "diagnostic.boolean_refused_cut": "Nie udało się dokładnie wyciąć, więc wyniku nie zapisano (byłby błędny). Jeśli narzędzie tylko styka się ścianą z bryłą, niech lekko przez nią przechodzi (ok. 0,5 mm).",
+    "diagnostic.boolean_refused_intersect": "Nie udało się dokładnie wyznaczyć części wspólnej, więc wyniku nie zapisano (byłby błędny)."
+  }
+}

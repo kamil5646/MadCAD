@@ -186,6 +186,8 @@ pub(crate) fn upstream_defaults(p: &mut crate::prefs::Prefs) {
     p.hidden_toolbar_tabs.clear();
     p.hide_origin = false;
     p.sketch_exit_view = crate::prefs::SketchExitView::Keep;
+    // The system's save dialog, which the tests answer.
+    p.quick_save = false;
 }
 
 impl Harness {

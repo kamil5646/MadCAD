@@ -1355,6 +1355,13 @@ preference_settings! {
     check_updates: bool = true, 0;
     /// MadCAD: send anonymous usage statistics (`stats`).
     send_stats: bool = true, 0;
+    /// MadCAD: Save As and exports ask only for a name, in the app (`quick_save`), and save in
+    /// the folders below instead of opening the system's save dialog.
+    quick_save: bool = true, 0;
+    /// MadCAD: where designs are saved; empty: Documents/MadCAD/Projekty.
+    projects_folder: String = String::new(), 0;
+    /// MadCAD: where exports are saved; empty: Documents/MadCAD/Eksporty.
+    exports_folder: String = String::new(), 0;
     /// When the last update check ran, and the versions skipped or put off (`update::Memo`).
     update: crate::update::Memo = crate::update::Memo::default();
     /// The variant last started in each split tool family (Rectangle, Circle, Arc, Slot, Polygon, Line,

@@ -311,6 +311,7 @@ mod ui_kit_guard_tests;
 pub mod update;
 /// MadCAD: anonymous usage statistics.
 pub mod stats;
+mod quick_save;
 mod value_step;
 pub(crate) mod view_angles;
 mod view_confirm;
@@ -440,6 +441,8 @@ pub struct Services {
     pub pick_file: Option<Box<dyn Fn(&str, &[&str]) -> FilePickerFuture>>,
     /// Open a dialog asking for a program (a slicer); `None` when the host has no such dialog.
     pub pick_program: Option<Box<dyn Fn() -> FilePickerFuture>>,
+    /// MadCAD: ask for a folder (starting in the one given); `None` when the host has no such dialog.
+    pub pick_folder: Option<Box<dyn Fn(&str) -> FilePickerFuture>>,
     pub show_in_folder: Option<Box<dyn Fn(&str)>>,
     /// Where the host reads the anti-aliasing preference at start (a small JSON file).
     pub graphics_path: Option<String>,
@@ -652,6 +655,10 @@ pub struct SolveApp {
     pub lock_prompts: Vec<open_elsewhere::LockPrompt>,
     /// A Save waiting for "the file changed on disk" to be answered.
     pub disk_prompt: bool,
+    /// MadCAD: the name card shown in place of the system's save dialog (`quick_save`).
+    pub(crate) quick_save: Option<quick_save::Prompt>,
+    /// The system's save dialog asked for from that card, and where its answer goes.
+    pub(crate) quick_save_elsewhere: Option<(file_picker::FilePickerFuture, std::rc::Rc<std::cell::RefCell<Option<Option<String>>>>)>,
     /// Update Links or Open Linked Design waiting for a network server to be allowed.
     pub network_prompt: Option<network_prompt::NetworkPrompt>,
     /// Designs left by crashed apps, offered for recovery.
@@ -854,6 +861,8 @@ impl SolveApp {
             locks: None,
             lock_prompts: Vec::new(),
             disk_prompt: false,
+            quick_save: None,
+            quick_save_elsewhere: None,
             network_prompt: None,
             recoverable: Vec::new(),
             recovery_discard_all: false,

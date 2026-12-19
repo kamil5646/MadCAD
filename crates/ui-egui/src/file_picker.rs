@@ -66,7 +66,8 @@ impl SolveApp {
         if self.file_picker_busy() {
             return;
         }
-        let future = self.services.pick_save.as_ref().map(|pick| pick(name, extensions));
+        // MadCAD: a name in the app's own card, the folder from Preferences (`quick_save`).
+        let future = crate::quick_save::begin(self, name, extensions).or_else(|| self.services.pick_save.as_ref().map(|pick| pick(name, extensions)));
         self.begin_picker(future, Box::new(complete));
     }
 
@@ -79,7 +80,7 @@ impl SolveApp {
         self.begin_picker(future, Box::new(complete));
     }
 
-    fn begin_picker(&mut self, future: Option<FilePickerFuture>, complete: Completion) {
+    pub(crate) fn begin_picker(&mut self, future: Option<FilePickerFuture>, complete: Completion) {
         let Some(future) = future else {
             complete(self, None);
             return;
@@ -121,6 +122,8 @@ impl SolveApp {
 }
 
 pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
+    crate::quick_save::show(app, ctx);
+    crate::quick_save::tick_elsewhere(app, ctx);
     let Some(pending) = app.file_picker.as_mut() else { return };
     let waker = Waker::from(Arc::new(Repaint(ctx.clone())));
     let Poll::Ready(path) = pending.future.as_mut().poll(&mut Context::from_waker(&waker)) else {

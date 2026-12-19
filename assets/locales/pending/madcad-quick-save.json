@@ -1,0 +1,38 @@
+{
+  "en": {
+    "quick_save.section": "Saving",
+    "quick_save.enabled": "Save without the system's dialog: only the name is asked for",
+    "quick_save.note": "Designs are saved in the projects folder, exports (STL, 3MF, STEP, DXF...) in the exports folder.",
+    "quick_save.projects_folder": "Projects folder",
+    "quick_save.exports_folder": "Exports folder",
+    "quick_save.choose": "Choose…",
+    "quick_save.title_project": "Save design",
+    "quick_save.title_export": "Export",
+    "quick_save.name_hint": "Name",
+    "quick_save.folder": "In: {folder}",
+    "quick_save.exists": "A file of this name is already there: it will be replaced.",
+    "quick_save.save": "Save",
+    "quick_save.replace": "Replace",
+    "quick_save.cancel": "Cancel",
+    "quick_save.elsewhere": "Other place…",
+    "quick_save.no_name": "Type a name."
+  },
+  "pl": {
+    "quick_save.section": "Zapisywanie",
+    "quick_save.enabled": "Zapisuj bez okna wyboru miejsca: pytaj tylko o nazwę",
+    "quick_save.note": "Projekty zapisują się w folderze projektów, eksporty (STL, 3MF, STEP, DXF...) w folderze eksportów.",
+    "quick_save.projects_folder": "Folder projektów",
+    "quick_save.exports_folder": "Folder eksportów",
+    "quick_save.choose": "Wybierz…",
+    "quick_save.title_project": "Zapisz projekt",
+    "quick_save.title_export": "Eksport",
+    "quick_save.name_hint": "Nazwa",
+    "quick_save.folder": "W: {folder}",
+    "quick_save.exists": "Plik o tej nazwie już tam jest: zostanie zastąpiony.",
+    "quick_save.save": "Zapisz",
+    "quick_save.replace": "Zastąp",
+    "quick_save.cancel": "Anuluj",
+    "quick_save.elsewhere": "Inne miejsce…",
+    "quick_save.no_name": "Wpisz nazwę."
+  }
+}

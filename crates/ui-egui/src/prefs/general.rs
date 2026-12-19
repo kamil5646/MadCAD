@@ -69,6 +69,9 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             ui_kit::text(ui, app.tr("prefs.crash_reports_note"), ui_kit::Text::Hint("crash_reports"));
         });
     });
+    ui_kit::settings_section(ui, "quick_save", app.tr("quick_save.section"), |ui| {
+        ui_kit::settings_block(ui, app.tr("quick_save.section"), labels, |ui| crate::quick_save::prefs_rows(app, ui));
+    });
     ui_kit::settings_section(ui, "file_size", app.tr("prefs.max_file_size"), |ui| file_size_rows(app, ui, labels));
     // Where the files a design names may be: never a network location the user hasn't allowed.
     ui_kit::settings_section(ui, "network_locations", app.tr("prefs.network_locations_section"), |ui| {
