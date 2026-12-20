@@ -314,6 +314,15 @@ impl Locale {
                 return format!("{before}{}", self.text(id));
             }
         }
+        // A shape the kernel cannot build yet: the chamfer at an inside corner gets its advice,
+        // others the translated prefix (the detail stays English, as in an issue report).
+        const UNSUPPORTED: &str = "not supported yet: ";
+        if let Some((before, what)) = text.split_once(UNSUPPORTED) {
+            if what.starts_with("chamfers ending at a concave corner") {
+                return format!("{before}{}", self.text("diagnostic.chamfer_concave_corner"));
+            }
+            return format!("{before}{}", self.format("diagnostic.not_supported_yet", &[("what", what)]));
+        }
         text.to_string()
     }
 
@@ -474,6 +483,16 @@ mod tests {
         assert!(en.starts_with("Extrude1: The bodies could not be joined exactly"), "{en}");
         let cut = super::Locale::for_language("pl").diagnostic("the cut could not be computed reliably: it came out empty. x");
         assert!(cut.starts_with("Nie udało się dokładnie wyciąć"), "{cut}");
+    }
+
+    /// A shape the kernel cannot build yet reads in the user's language.
+    #[test]
+    fn an_unsupported_shape_reads_in_polish() {
+        let pl = super::Locale::for_language("pl");
+        let corner = pl.diagnostic("Chamfer1: not supported yet: chamfers ending at a concave corner");
+        assert!(corner.starts_with("Chamfer1: Faza kończy się w wewnętrznym narożniku"), "{corner}");
+        assert_eq!(pl.diagnostic("not supported yet: only straight edges"), "Jeszcze nieobsługiwane: only straight edges");
+        assert_eq!(pl.label("Distance and Angle"), "Odległość i kąt");
     }
 
     /// Tests name English words, so the PC's own language never reaches them (#10297).

@@ -2328,10 +2328,11 @@ pub fn chamfer_sides(body: &Body, edges: &[Vec3], d1: f64, side: ChamferSide, fl
     }
     let size = crate::blend_fit::Size::Sides(d1, side, flip);
     let counts = record::counts(&[body]);
+    let shared = shared_ends(body, edges);
     let cut = || -> Result<Body> {
         let mut cur = crate::boolean_record::operand(body, 0, &counts);
         for (k, p) in edges.iter().enumerate() {
-            let t = chamfer_tool_sides(&cur, *p, d1, Some((side, flip)), k)?;
+            let t = chamfer_tool_sides(&cur, *p, d1, Some((side, flip)), k, Some(&shared))?;
             let step = cut_one(&cur, &t)?.ok_or_else(|| KernelError::Failed("the chamfer removed everything".into()))?;
             cur = record::after(step, &cur, &counts);
         }
@@ -2360,6 +2361,7 @@ pub fn chamfer_sides(body: &Body, edges: &[Vec3], d1: f64, side: ChamferSide, fl
 /// by a prism. A selection of straight edges only keeps the prisms' refusal.
 fn chamfer_sides_curved(body: &Body, edges: &[Vec3], d1: f64, side: ChamferSide, flip: bool, e: Option<KernelError>) -> Result<Body> {
     let counts = record::counts(&[body]);
+    let shared = shared_ends(body, edges);
     let mut cur = crate::boolean_record::healed(body)?;
     let curved = {
         let solid = cur.deep_copy();
@@ -2396,7 +2398,7 @@ fn chamfer_sides_curved(body: &Body, edges: &[Vec3], d1: f64, side: ChamferSide,
         cur = along_loop(&cur, g)?;
     }
     for (k, p) in rest.iter().enumerate() {
-        cur = match chamfer_tool_sides(&cur, *p, d1, Some((side, flip)), k) {
+        cur = match chamfer_tool_sides(&cur, *p, d1, Some((side, flip)), k, Some(&shared)) {
             Ok(t) => {
                 let step = cut_one(&cur, &t)?.ok_or_else(|| KernelError::Failed("the chamfer removed everything".into()))?;
                 record::after(step, &cur, &counts)
@@ -2430,7 +2432,7 @@ impl Cutter {
 }
 
 pub(crate) fn chamfer_tool(cur: &Body, p: Vec3, s: f64, k: usize) -> Result<Cutter> {
-    let tool = chamfer_tool_sides(cur, p, s, None, k)?;
+    let tool = chamfer_tool_sides(cur, p, s, None, k, None)?;
     // A straight edge that runs on into a curved one (a slot's side into its end arc) is one
     // tangent chain: the cutter would chamfer the straight part only, and whether its overshoot
     // reaches the next edge's material depends on the size of the part (#2672). The blend
@@ -2539,7 +2541,31 @@ fn chamfer_tool_curved(cur: &Body, pick: Vec3, distance: f64) -> Result<Cutter> 
     })
 }
 
-fn chamfer_tool_sides(cur: &Body, p: Vec3, s: f64, sides: Option<(ChamferSide, bool)>, k: usize) -> Result<Cutter> {
+/// End points that two or more of the picked straight edges share: a corner the picks meet at
+/// (a pocket rim's), which a cutter ending flush on a wall would leave unmitred.
+fn shared_ends(body: &Body, edges: &[Vec3]) -> Vec<Vec3> {
+    let ends: Vec<Vec3> = edges.iter().filter_map(|p| edge_frame(body, *p).ok()).flat_map(|(_, f)| [f.p0, f.p1]).collect();
+    let tol = (body.size() * 1e-6).max(1e-6);
+    ends.iter().filter(|a| ends.iter().filter(|b| a.dist(**b) < tol).count() > 1).copied().collect()
+}
+
+/// Whether a wall stands across the edge at `end` (beyond it along `out`): material just past
+/// the end everywhere over the chamfer's cross-section (`a`, `b`: its setbacks along the two
+/// faces), and none just before the end above the faces, where the cutter would reach in.
+fn wall_across(cur: &Body, end: Vec3, out: Vec3, a: Vec3, b: Vec3, len: f64) -> bool {
+    let step = (a.len().max(b.len()) * 0.05).min(len * 0.01);
+    let inside = [(a + b) / 3.0, a * 0.8 + b * 0.1, a * 0.1 + b * 0.8];
+    let past = inside.iter().all(|q| cur.contains(end + *q + out * step));
+    // Above the chamfer (out of the body) just this side of the end: an overhanging wall.
+    let above = [-(a + b) * 0.5, -a * 0.5 - b * 0.2, -b * 0.5 - a * 0.2];
+    let clear = above.iter().all(|q| !cur.contains(end - out * step + *q));
+    past && clear
+}
+
+/// `flush`: an end that runs into a wall (a concave corner) may end the cutter flush with the
+/// plane across the edge there, unless it is one of these shared corners. `None`: such an end is
+/// refused, for the equal chamfer's own fallbacks to build.
+fn chamfer_tool_sides(cur: &Body, p: Vec3, s: f64, sides: Option<(ChamferSide, bool)>, k: usize, flush: Option<&[Vec3]>) -> Result<Cutter> {
     let (edge, mut f) = edge_frame(cur, p)?;
     // Setbacks along each face: equal, or by the second side's rule.
     let (s1, s2) = match sides {
@@ -2570,8 +2596,24 @@ fn chamfer_tool_sides(cur: &Body, p: Vec3, s: f64, sides: Option<(ChamferSide, b
     let size = cur.size();
     let len = f.p0.dist(f.p1);
     let ext = (s * 2.0).max(size * 0.01) * (1.0 + 0.093 * (k % 5) as f64);
-    // Cross-section at p0 - d*ext, in a plane with normal d.
-    let base = f.p0 - f.d * ext;
+    // The material beyond each end must be empty (the cutter runs past it), or, where `flush`
+    // allows, a wall across the edge that the cutter ends flush with.
+    let centroid = (f.t1 * s1 + f.t2 * s2) / 3.0;
+    let tol = (size * 1e-6).max(1e-6);
+    let mut reach_past = [ext, ext];
+    for (i, (end, out)) in [(f.p0, -f.d), (f.p1, f.d)].into_iter().enumerate() {
+        if cur.contains(end + centroid + out * (ext * 0.5)) {
+            match flush {
+                Some(shared) if !shared.iter().any(|q| q.dist(end) < tol) && wall_across(cur, end, out, f.t1 * s1, f.t2 * s2, len) => {
+                    reach_past[i] = 0.0
+                }
+                _ => return Err(unsupported("chamfers ending at a concave corner")),
+            }
+        }
+    }
+    let [e0, e1] = reach_past;
+    // Cross-section at p0 - d*e0, in a plane with normal d.
+    let base = f.p0 - f.d * e0;
     let plane = solidcraft_geom::Plane::from_normal(base, f.d).ok_or_else(|| KernelError::Failed("chamfer plane".into()))?;
     let a = base + f.t1 * s1;
     let b = base + f.t2 * s2;
@@ -2586,17 +2628,13 @@ fn chamfer_tool_sides(cur: &Body, p: Vec3, s: f64, sides: Option<(ChamferSide, b
     // is still built: a caller that cannot blend the edge keeps it (#814).
     let mid_edge = (f.p0 + f.p1) * 0.5;
     let extension_inside = cur.contains(mid_edge + (a_ext - base)) || cur.contains(mid_edge + (b_ext - base));
-    // The material beyond both ends must be empty (the cutter runs past them).
-    let mid = (a + b + base) / 3.0;
-    for probe in [mid + f.d * (ext * 0.5), mid + f.d * (len + ext * 1.5)] {
-        if cur.contains(probe) {
-            return Err(unsupported("chamfers ending at a concave corner"));
-        }
-    }
-    // So must its far side: it reaches several times the chamfer's size out from the edge, and
-    // beside a wall (a pin standing in a socket) that is inside the wall, which the cut would
-    // take a bite out of.
-    if [0.0, ext + len * 0.5, len + 2.0 * ext].iter().any(|t| cur.contains(e_far + f.d * *t)) {
+    // Its far side must be empty too: it reaches several times the chamfer's size out from the
+    // edge, and beside a wall (a pin standing in a socket) that is inside the wall, which the cut
+    // would take a bite out of. A flush end is probed just inside it.
+    let inset = len * 1e-3;
+    let total = len + e0 + e1;
+    let ends = [if e0 > 0.0 { 0.0 } else { inset }, e0 + len * 0.5, if e1 > 0.0 { total } else { total - inset }];
+    if ends.iter().any(|t| cur.contains(e_far + f.d * *t)) {
         return Err(unsupported("the chamfer cutter reaches other material"));
     }
     let loc: Vec<solidcraft_geom::Vec2> = [a_ext, b_ext, e_far].iter().map(|q| plane.to_local(*q)).collect();
@@ -2608,7 +2646,7 @@ fn chamfer_tool_sides(cur: &Body, p: Vec3, s: f64, sides: Option<(ChamferSide, b
         chamfer_segment = lp.segs.len().saturating_sub(1);
     }
     let region = solidcraft_geom::Region2 { outer: lp, holes: vec![] };
-    let body = crate::build::extrude(&plane, &[region], 0.0, len + 2.0 * ext)?.pop().ok_or_else(|| KernelError::Failed("chamfer tool".into()))?;
+    let body = crate::build::extrude(&plane, &[region], 0.0, total)?.pop().ok_or_else(|| KernelError::Failed("chamfer tool".into()))?;
     let face = body.history().and_then(|h| h.faces.iter().position(|f| f.origins == [FaceOrigin::Profile { segment: chamfer_segment }]));
     Ok(Cutter { body, face, edge, extension_inside })
 }
@@ -3117,5 +3155,29 @@ mod tests {
         assert!((actual - removed).abs() < 1e-3, "{actual} vs {removed}");
         assert_eq!(out.face_count(), body.face_count() + 4);
         assert!(out.validity().is_empty(), "{:?}", out.validity());
+    }
+
+    /// A two-distance or distance-angle chamfer of an edge that runs into a wall ends flush with
+    /// it; edges meeting at a pocket corner are still refused rather than left unmitred.
+    #[test]
+    fn unequal_chamfer_ends_flush_at_a_wall() {
+        let base = crate::build::box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 30.0)).unwrap();
+        let wall = crate::build::box_solid(Vec3::new(80.0, 0.0, 0.0), Vec3::new(100.0, 60.0, 60.0)).unwrap();
+        let body = crate::ops::boolean(&base, &wall, crate::BoolOp::Union).unwrap().unwrap();
+        let before = crate::measure(&body).unwrap().volume;
+        let pick = [Vec3::new(40.0, 0.0, 30.0)];
+        for (side, removed) in [(ChamferSide::Angle(std::f64::consts::FRAC_PI_4), 2.0 * 80.0), (ChamferSide::Distance(4.0), 4.0 * 80.0)] {
+            let out = chamfer_sides(&body, &pick, 2.0, side, false).unwrap();
+            let actual = before - crate::measure(&out).unwrap().volume;
+            assert!((actual - removed).abs() < 1e-6, "{side:?}: {actual} vs {removed}");
+            assert!(out.validity().is_empty());
+        }
+        let pocket = crate::build::box_solid(Vec3::new(20.0, 20.0, 20.0), Vec3::new(60.0, 40.0, 40.0)).unwrap();
+        let block = crate::ops::boolean(&base, &pocket, crate::BoolOp::Cut).unwrap().unwrap();
+        let rims = [Vec3::new(40.0, 20.0, 30.0), Vec3::new(60.0, 30.0, 30.0)];
+        assert!(chamfer_sides(&block, &rims, 2.0, ChamferSide::Distance(4.0), false).is_err());
+        let one = chamfer_sides(&block, &rims[..1], 2.0, ChamferSide::Distance(4.0), false).unwrap();
+        let actual = crate::measure(&block).unwrap().volume - crate::measure(&one).unwrap().volume;
+        assert!((actual - 4.0 * 40.0).abs() < 1e-6, "{actual}");
     }
 }

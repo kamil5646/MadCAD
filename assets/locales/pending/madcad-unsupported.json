@@ -1,0 +1,14 @@
+{
+  "en": {
+    "diagnostic.chamfer_concave_corner": "This chamfer ends at an inside corner that cannot be cut yet (two chamfered edges meeting in a pocket corner, or a wall that is not square to the edge). Chamfer those edges one at a time, or use an equal-distance chamfer.",
+    "diagnostic.not_supported_yet": "Not supported yet: {what}",
+    "Two Distances": "Two Distances",
+    "Distance and Angle": "Distance and Angle"
+  },
+  "pl": {
+    "diagnostic.chamfer_concave_corner": "Faza kończy się w wewnętrznym narożniku, którego MadCAD jeszcze nie umie wyciąć (dwie fazowane krawędzie spotykają się w narożniku kieszeni albo ścianka nie jest prostopadła do krawędzi). Zrób fazę tych krawędzi osobno albo użyj fazy o równej odległości.",
+    "diagnostic.not_supported_yet": "Jeszcze nieobsługiwane: {what}",
+    "Two Distances": "Dwie odległości",
+    "Distance and Angle": "Odległość i kąt"
+  }
+}
